@@ -20,11 +20,12 @@ import type {
   SeriesSyncOptions,
   SeriesSyncSummary,
 } from './catalog-types';
+import { autoMapSequentialOverrides } from './auto-map';
 import { pruneOrphanedOverrides } from './prune';
 
 /**
  * Scans Jellyfin anime libraries and updates the anime catalog cache.
- * Does NOT touch or overwrite mapping-overrides.json.
+ * Optionally prunes orphaned overrides and auto-maps sequential episodes in numbered seasons.
  */
 export const syncJellyfinCatalog = async (
   options?: CatalogSyncOptions,
@@ -303,6 +304,16 @@ export const syncJellyfinCatalog = async (
     prunedShowsCount = pruneRes.prunedShowsCount;
   }
 
+  let autoMappedOverridesCount = 0;
+  if (options?.autoMapSequentialOverrides !== false) {
+    const autoMapRes = autoMapSequentialOverrides({
+      catalog: catalogData,
+      customCatalogPath: options?.customCatalogPath,
+      customOverridesPath: options?.customOverridesPath,
+    });
+    autoMappedOverridesCount = autoMapRes.mappedEpisodesCount;
+  }
+
   const summary: CatalogSyncSummary = {
     librariesScanned: targetFolders.map((f) => f.Name),
     totalSeriesScanned,
@@ -313,11 +324,15 @@ export const syncJellyfinCatalog = async (
     lastUpdated,
     prunedOverridesCount,
     prunedShowsCount,
+    autoMappedOverridesCount,
   };
 
   logger.info(
     `[Catalog] Successfully synced Jellyfin catalog: ${summary.catalogShowsCount} shows, ${summary.catalogEpisodesCount} episodes` +
-      (prunedOverridesCount > 0 ? ` (pruned ${prunedOverridesCount} deleted overrides)` : ''),
+      (prunedOverridesCount > 0 ? ` (pruned ${prunedOverridesCount} deleted overrides)` : '') +
+      (autoMappedOverridesCount > 0
+        ? ` (auto-mapped ${autoMappedOverridesCount} sequential overrides)`
+        : ''),
   );
 
   return summary;
@@ -327,7 +342,8 @@ let catalogSyncMutex: Promise<any> = Promise.resolve();
 
 /**
  * Scans a single anime series or movie from Jellyfin and updates it in the catalog.
- * Optionally prunes any orphaned overrides for deleted episodes.
+ * Optionally prunes orphaned overrides for deleted episodes and auto-maps newly added
+ * sequential episodes in numbered seasons.
  * Serialized via catalogSyncMutex to prevent concurrent file overwrite race conditions.
  */
 export const syncJellyfinSeries = (
@@ -562,9 +578,27 @@ export const syncJellyfinSeries = (
       prunedOverridesCount = pruneRes.prunedEpisodesCount;
     }
 
+    // 6. Auto-map newly added sequential episodes in numbered seasons
+    let autoMappedOverridesCount = 0;
+    if (totalEpisodes > 0 && options?.autoMapSequentialOverrides !== false) {
+      const autoMapRes = autoMapSequentialOverrides({
+        catalog: {
+          lastUpdated: new Date().toISOString(),
+          shows: { [effectiveTvdbId]: show },
+        },
+        targetTvdbId: effectiveTvdbId,
+        customCatalogPath: options?.customCatalogPath,
+        customOverridesPath: options?.customOverridesPath,
+      });
+      autoMappedOverridesCount = autoMapRes.mappedEpisodesCount;
+    }
+
     logger.info(
       `[Catalog] Successfully synced series "${show.title}" (TVDB ${effectiveTvdbId}) from Jellyfin: ${totalEpisodes} episodes` +
-        (prunedOverridesCount > 0 ? ` (pruned ${prunedOverridesCount} deleted overrides)` : ''),
+        (prunedOverridesCount > 0 ? ` (pruned ${prunedOverridesCount} deleted overrides)` : '') +
+        (autoMappedOverridesCount > 0
+          ? ` (auto-mapped ${autoMappedOverridesCount} sequential overrides)`
+          : ''),
     );
 
     return {
@@ -574,6 +608,7 @@ export const syncJellyfinSeries = (
       deleted: false,
       totalEpisodes,
       prunedOverridesCount,
+      autoMappedOverridesCount,
     };
   };
 

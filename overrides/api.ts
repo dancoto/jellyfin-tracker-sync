@@ -202,6 +202,7 @@ export const handleSyncCatalog = async (req: Request): Promise<Response> => {
     const effectiveOptions: CatalogSyncOptions = {
       ...options,
       pruneDeletedOverrides: options?.pruneDeletedOverrides !== false,
+      autoMapSequentialOverrides: options?.autoMapSequentialOverrides !== false,
     };
 
     const summary = await syncJellyfinCatalog(effectiveOptions);
@@ -275,6 +276,7 @@ export const handleSyncSeries = async (req: Request): Promise<Response> => {
       customCatalogPath: body.customCatalogPath,
       customOverridesPath: body.customOverridesPath,
       pruneDeletedOverrides: true,
+      autoMapSequentialOverrides: true,
     });
 
     const officialForShow: Record<

@@ -303,8 +303,16 @@ export const OverridesStore = signalStore(
 
                 patchState(store, { catalogData: cat, officialData: off });
                 let msg = `Synced "${s.title || tvdbId}" from Jellyfin! (${s.totalEpisodes} episodes)`;
+                let shouldReloadOverrides = false;
                 if (s.prunedOverridesCount > 0) {
                   msg += ` Cleaned up ${s.prunedOverridesCount} deleted override(s).`;
+                  shouldReloadOverrides = true;
+                }
+                if (s.autoMappedOverridesCount && s.autoMappedOverridesCount > 0) {
+                  msg += ` Auto-mapped ${s.autoMappedOverridesCount} sequential episode(s).`;
+                  shouldReloadOverrides = true;
+                }
+                if (shouldReloadOverrides) {
                   loadData();
                 }
                 showToast(msg, 'success');
@@ -335,6 +343,9 @@ export const OverridesStore = signalStore(
               let msg = `Library synced! Found ${s.catalogShowsCount} shows and ${s.catalogEpisodesCount} episodes.`;
               if (s.prunedOverridesCount && s.prunedOverridesCount > 0) {
                 msg += ` Cleaned up ${s.prunedOverridesCount} deleted override(s).`;
+              }
+              if (s.autoMappedOverridesCount && s.autoMappedOverridesCount > 0) {
+                msg += ` Auto-mapped ${s.autoMappedOverridesCount} sequential episode(s).`;
               }
               showToast(msg, 'success');
               patchState(store, { isSyncingLibrary: false });
