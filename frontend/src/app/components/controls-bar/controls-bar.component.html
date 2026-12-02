@@ -6,8 +6,8 @@
         matInput
         type="text"
         [value]="search()"
-        placeholder="Search by title or TVDB ID..."
-        aria-label="Search anime shows by title or TVDB ID"
+        placeholder="Search by title, TVDB, or TMDB ID..."
+        aria-label="Search anime shows by title, TVDB, or TMDB ID"
         (input)="onSearchInput($event)"
       />
     </mat-form-field>
@@ -96,6 +96,20 @@
         Completed
         @if (counts) {
           <span class="tab-badge">{{ counts.complete }}</span>
+        }
+      </button>
+
+      <button
+        mat-stroked-button
+        class="filter-tab-btn"
+        role="tab"
+        [class.active]="f === 'missing-tmdb'"
+        [attr.aria-selected]="f === 'missing-tmdb'"
+        (click)="setFilter('missing-tmdb')"
+      >
+        Missing TMDB
+        @if (counts) {
+          <span class="tab-badge">{{ counts.missingTmdb }}</span>
         }
       </button>
     </div>

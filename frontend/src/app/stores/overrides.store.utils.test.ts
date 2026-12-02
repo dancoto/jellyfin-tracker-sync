@@ -13,6 +13,7 @@ import {
   filterAndSortShows,
   getOfficialEp,
   getOverrideEp,
+  hasShowTmdbId,
   isEpisodeMissingAniList,
   isEpisodeOnDisk,
   isEpisodeOverridden,
@@ -196,6 +197,7 @@ describe('OverridesStore Utils', () => {
       expect(stats.skippedEpisodes).toBe(1);
       expect(stats.unmappedEpisodes).toBe(1);
       expect(stats.mappedEpisodes).toBe(2);
+      expect(stats.missingTmdbShows).toBe(2);
     });
 
     it('calculateFilterCounts counts categories accurately', () => {
@@ -205,6 +207,61 @@ describe('OverridesStore Utils', () => {
       expect(counts.complete).toBe(1); // 12345 has 0 missing
       expect(counts.overrides).toBe(1);
       expect(counts.skipped).toBe(1);
+      expect(counts.missingTmdb).toBe(2);
+    });
+
+    it('hasShowTmdbId and missing-tmdb stats/filter accurately detect missing TMDB IDs', () => {
+      const catalogWithTmdb: Record<string, CatalogShow> = {
+        '12345': {
+          ...sampleCatalog['12345'],
+          tmdbId: '54321',
+        },
+        'tmdb-98765': {
+          tvdbId: 'tmdb-98765',
+          title: 'TMDB Only Show',
+          seasons: {
+            '1': {
+              seasonNumber: 1,
+              episodes: { '1': { episodeNumber: 1, name: 'Ep 1' } },
+            },
+          },
+        },
+        '67890': {
+          ...sampleCatalog['67890'],
+        },
+      };
+
+      expect(hasShowTmdbId('12345', catalogWithTmdb['12345'])).toBe(true);
+      expect(hasShowTmdbId('tmdb-98765', catalogWithTmdb['tmdb-98765'])).toBe(true);
+      expect(hasShowTmdbId('67890', catalogWithTmdb['67890'])).toBe(false);
+
+      const stats = calculateStatsSummary(catalogWithTmdb, sampleOverrides, sampleOfficial);
+      expect(stats.missingTmdbShows).toBe(1);
+
+      const counts = calculateFilterCounts(catalogWithTmdb, sampleOverrides, sampleOfficial);
+      expect(counts.missingTmdb).toBe(1);
+
+      const missingTmdbShows = filterAndSortShows(
+        catalogWithTmdb,
+        sampleOverrides,
+        sampleOfficial,
+        '',
+        'missing-tmdb',
+        'title-asc'
+      );
+      expect(missingTmdbShows).toHaveLength(1);
+      expect(missingTmdbShows[0][0]).toBe('67890');
+
+      const searchByTmdb = filterAndSortShows(
+        catalogWithTmdb,
+        sampleOverrides,
+        sampleOfficial,
+        '54321',
+        'all',
+        'title-asc'
+      );
+      expect(searchByTmdb).toHaveLength(1);
+      expect(searchByTmdb[0][0]).toBe('12345');
     });
 
     it('respects includePrivate flag in calculateStatsSummary, calculateFilterCounts, and filterAndSortShows', () => {

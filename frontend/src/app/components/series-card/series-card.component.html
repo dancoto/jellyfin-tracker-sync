@@ -29,9 +29,16 @@
             TVDB {{ tvdbId() }} ↗
           </a>
         } @else if (tvdbId().startsWith('tmdb-')) {
-          <span class="badge badge-tmdb">
-            TMDB {{ tvdbId().replace('tmdb-', '') }}
-          </span>
+          <a
+            [href]="tmdbUrl()"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="badge badge-tmdb"
+            [matTooltip]="isMovie() ? 'View movie on TMDB' : 'View series on TMDB'"
+            (click)="$event.stopPropagation()"
+          >
+            TMDB {{ tmdbIdValue() }} ↗
+          </a>
         } @else if (tvdbId().startsWith('jf-')) {
           <span class="badge badge-jf" matTooltip="Jellyfin Series ID">
             JF {{ tvdbId().replace('jf-', '') }}
@@ -41,10 +48,17 @@
             ID {{ tvdbId() }}
           </span>
         }
-        @if (show().tmdbId && isTvdbNumeric()) {
-          <span class="badge badge-tmdb">
-            TMDB {{ show().tmdbId }}
-          </span>
+        @if (tmdbUrl() && !tvdbId().startsWith('tmdb-')) {
+          <a
+            [href]="tmdbUrl()"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="badge badge-tmdb"
+            [matTooltip]="isMovie() ? 'View movie on TMDB' : 'View series on TMDB'"
+            (click)="$event.stopPropagation()"
+          >
+            TMDB {{ tmdbIdValue() }} ↗
+          </a>
         }
         <a
           [href]="'https://anilist.co/search/anime?search=' + (show().title || '')"

@@ -129,6 +129,7 @@ export interface OverridesSummary {
   showsWithOverrides: number;
   unmappedEpisodes: number;
   skippedEpisodes: number;
+  missingTmdbShows: number;
 }
 
 export interface OfficialEpisodeInfo {

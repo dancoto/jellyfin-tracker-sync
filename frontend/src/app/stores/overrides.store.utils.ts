@@ -179,6 +179,14 @@ export function countSkippedInShow(
 }
 
 /**
+ * Check whether a catalog show/movie has a TMDB ID (either via show.tmdbId or a tmdb- fallback key).
+ */
+export function hasShowTmdbId(tvdbId: string, show: CatalogShow): boolean {
+  if (show.tmdbId && show.tmdbId.trim().length > 0) return true;
+  return tvdbId.trim().startsWith('tmdb-');
+}
+
+/**
  * Compute the overall library overrides statistics summary.
  */
 export function calculateStatsSummary(
@@ -193,10 +201,14 @@ export function calculateStatsSummary(
   let showsWithOverrides = 0;
   let skippedEpisodes = 0;
   let mappedEpisodes = 0;
+  let missingTmdbShows = 0;
 
   for (const [tvdbId, show] of Object.entries(catalog)) {
     if (!includePrivate && show.isPrivate) continue;
     totalShows++;
+    if (!hasShowTmdbId(tvdbId, show)) {
+      missingTmdbShows++;
+    }
     let showHasOverride = false;
 
     for (const [sKey, season] of Object.entries(show.seasons || {})) {
@@ -229,6 +241,7 @@ export function calculateStatsSummary(
     showsWithOverrides,
     unmappedEpisodes,
     skippedEpisodes,
+    missingTmdbShows,
   };
 }
 
@@ -240,16 +253,27 @@ export function calculateFilterCounts(
   overrides: RawTvdbOverrides,
   official: OfficialMappingsMap,
   includePrivate: boolean = false
-): { all: number; unmapped: number; overrides: number; skipped: number; complete: number } {
+): {
+  all: number;
+  unmapped: number;
+  overrides: number;
+  skipped: number;
+  complete: number;
+  missingTmdb: number;
+} {
   let all = 0;
   let unmapped = 0;
   let overridesCount = 0;
   let skipped = 0;
   let complete = 0;
+  let missingTmdb = 0;
 
   for (const [id, show] of Object.entries(catalog)) {
     if (!includePrivate && show.isPrivate) continue;
     all++;
+    if (!hasShowTmdbId(id, show)) {
+      missingTmdb++;
+    }
     let hasMissing = false;
     let hasOverridden = false;
     let hasSkipped = false;
@@ -276,7 +300,7 @@ export function calculateFilterCounts(
     if (hasSkipped) skipped++;
   }
 
-  return { all, unmapped, overrides: overridesCount, skipped, complete };
+  return { all, unmapped, overrides: overridesCount, skipped, complete, missingTmdb };
 }
 
 /**
@@ -320,7 +344,8 @@ export function filterAndSortShows(
     const titleMatch =
       !q ||
       (show.title || '').toLowerCase().includes(q) ||
-      tvdbId.includes(q);
+      tvdbId.toLowerCase().includes(q) ||
+      (show.tmdbId || '').toLowerCase().includes(q);
     if (!titleMatch) return false;
 
     if (filter === 'unmapped' || filter === 'missing-anilist') {
@@ -334,6 +359,9 @@ export function filterAndSortShows(
     }
     if (filter === 'mapped' || filter === 'complete') {
       return getMissingCount(tvdbId, show) === 0;
+    }
+    if (filter === 'missing-tmdb') {
+      return !hasShowTmdbId(tvdbId, show);
     }
     return true;
   });

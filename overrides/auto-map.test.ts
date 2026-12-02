@@ -258,7 +258,12 @@ describe('Auto-Map Sequential Season Overrides Engine', () => {
                 '5': { episodeNumber: 5, name: 'Explicit Unmapped Ep 5', exists: true },
                 '6': { episodeNumber: 6, name: 'Ep 6 (after null)', exists: true },
                 '7': { episodeNumber: 7, name: 'Ep 7', exists: true },
-                '8': { episodeNumber: 8, name: 'Future Ep 8', exists: false, locationType: 'Virtual' },
+                '8': {
+                  episodeNumber: 8,
+                  name: 'Future Ep 8',
+                  exists: false,
+                  locationType: 'Virtual',
+                },
               },
             },
           },

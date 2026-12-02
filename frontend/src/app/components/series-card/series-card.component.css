@@ -109,6 +109,10 @@ mat-panel-title.series-title-group {
   border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
+.badge-tmdb:hover {
+  background: rgba(16, 185, 129, 0.25);
+}
+
 .badge-search {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-muted);

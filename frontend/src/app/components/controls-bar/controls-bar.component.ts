@@ -43,6 +43,7 @@ export class ControlsBarComponent {
     overrides: number;
     skipped: number;
     complete: number;
+    missingTmdb: number;
   }>();
 
   searchChange = output<string>();
