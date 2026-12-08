@@ -1,4 +1,4 @@
-import { existsSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import {
   getCatalogFilePath,
@@ -340,6 +340,137 @@ describe('Jellyfin Anime Catalog & Sparse Overrides Pruner', () => {
 
     const loaded = loadCatalog(tempCatalogPath);
     expect(loaded.shows['82310']).toBeDefined();
+  });
+
+  test('syncJellyfinSeries should auto-map newly synced sequential episodes in numbered seasons without touching specials', async () => {
+    const tempOverridesPath = `/tmp/test-catalog-automap-${Date.now()}-${Math.random().toString(36).slice(2)}.json`;
+    writeFileSync(
+      tempOverridesPath,
+      JSON.stringify(
+        {
+          '999222': {
+            title: 'Weekly Airing Show',
+            seasons: {
+              '0': {
+                episodes: {
+                  '1': { name: 'Special 1', anilistId: 77700, anilistEpisode: 1 },
+                },
+              },
+              '1': {
+                episodes: {
+                  '1': { name: 'Ep 1', anilistId: 77701 },
+                  '2': { name: 'Ep 2', anilistId: 77701 },
+                },
+              },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+      'utf-8',
+    );
+
+    globalThis.fetch = mock((urlInput: string | URL) => {
+      const url = urlInput.toString();
+      if (url.includes('/Items') && url.includes('ids=jf-airing-1')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              Items: [
+                {
+                  Id: 'jf-airing-1',
+                  Name: 'Weekly Airing Show',
+                  Type: 'Series',
+                  ProviderIds: { Tvdb: '999222' },
+                },
+              ],
+            }),
+          ),
+        );
+      }
+      if (url.includes('/Items') && url.includes('includeItemTypes=Episode')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              Items: [
+                {
+                  Id: 'ep-s0e1',
+                  SeriesId: 'jf-airing-1',
+                  ParentIndexNumber: 0,
+                  IndexNumber: 1,
+                  Name: 'Special 1',
+                  LocationType: 'FileSystem',
+                  Path: '/media/s00e01.mkv',
+                },
+                {
+                  Id: 'ep-s0e2',
+                  SeriesId: 'jf-airing-1',
+                  ParentIndexNumber: 0,
+                  IndexNumber: 2,
+                  Name: 'Special 2',
+                  LocationType: 'FileSystem',
+                  Path: '/media/s00e02.mkv',
+                },
+                {
+                  Id: 'ep-s1e1',
+                  SeriesId: 'jf-airing-1',
+                  ParentIndexNumber: 1,
+                  IndexNumber: 1,
+                  Name: 'Ep 1',
+                  LocationType: 'FileSystem',
+                  Path: '/media/s01e01.mkv',
+                },
+                {
+                  Id: 'ep-s1e2',
+                  SeriesId: 'jf-airing-1',
+                  ParentIndexNumber: 1,
+                  IndexNumber: 2,
+                  Name: 'Ep 2',
+                  LocationType: 'FileSystem',
+                  Path: '/media/s01e02.mkv',
+                },
+                {
+                  Id: 'ep-s1e3',
+                  SeriesId: 'jf-airing-1',
+                  ParentIndexNumber: 1,
+                  IndexNumber: 3,
+                  Name: 'Ep 3',
+                  LocationType: 'FileSystem',
+                  Path: '/media/s01e03.mkv',
+                },
+              ],
+            }),
+          ),
+        );
+      }
+      return Promise.resolve(new Response('{}'));
+    }) as any;
+
+    try {
+      const summary = await syncJellyfinSeries('999222', {
+        jellyfinSeriesId: 'jf-airing-1',
+        customCatalogPath: tempCatalogPath,
+        customOverridesPath: tempOverridesPath,
+      });
+
+      expect(summary.deleted).toBe(false);
+      expect(summary.totalEpisodes).toBe(5);
+      expect(summary.autoMappedOverridesCount).toBe(1);
+
+      const saved = JSON.parse(readFileSync(tempOverridesPath, 'utf-8'));
+      expect(saved['999222'].seasons['1'].episodes['3']).toEqual({
+        name: 'Ep 3',
+        anilistId: 77701,
+        anilistEpisode: 3,
+      });
+      // Special 2 must NOT be auto-mapped
+      expect(saved['999222'].seasons['0'].episodes['2']).toBeUndefined();
+    } finally {
+      if (existsSync(tempOverridesPath)) {
+        unlinkSync(tempOverridesPath);
+      }
+    }
   });
 
   test('getCatalogFilePath should return customPath when provided or resolve default location', () => {

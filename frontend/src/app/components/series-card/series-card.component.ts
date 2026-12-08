@@ -80,6 +80,23 @@ export class SeriesCardComponent {
     return Boolean(id && /^\d+$/.test(id.trim()));
   });
 
+  tmdbIdValue = computed(() => {
+    const raw = this.show().tmdbId?.trim();
+    if (raw) return raw;
+    const id = this.tvdbId().trim();
+    if (id.startsWith('tmdb-')) {
+      return id.slice('tmdb-'.length).trim();
+    }
+    return '';
+  });
+
+  tmdbUrl = computed(() => {
+    const id = this.tmdbIdValue();
+    if (!id) return undefined;
+    const type = this.isMovie() ? 'movie' : 'tv';
+    return `https://www.themoviedb.org/${type}/${encodeURIComponent(id)}`;
+  });
+
   batchInputs = signal<Record<string, string>>({});
 
   onExpandedChange(expanded: boolean) {

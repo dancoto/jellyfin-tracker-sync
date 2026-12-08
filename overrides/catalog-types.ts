@@ -42,6 +42,7 @@ export interface CatalogSyncSummary {
   lastUpdated: string;
   prunedOverridesCount?: number;
   prunedShowsCount?: number;
+  autoMappedOverridesCount?: number;
 }
 
 export interface CatalogSyncOptions {
@@ -49,12 +50,14 @@ export interface CatalogSyncOptions {
   customCatalogPath?: string;
   customOverridesPath?: string;
   pruneDeletedOverrides?: boolean;
+  autoMapSequentialOverrides?: boolean;
 }
 
 export interface SeriesSyncOptions {
   customCatalogPath?: string;
   customOverridesPath?: string;
   pruneDeletedOverrides?: boolean;
+  autoMapSequentialOverrides?: boolean;
   jellyfinSeriesId?: string;
   libraryName?: string;
 }
@@ -66,4 +69,5 @@ export interface SeriesSyncSummary {
   deleted?: boolean;
   totalEpisodes: number;
   prunedOverridesCount: number;
+  autoMappedOverridesCount?: number;
 }

@@ -193,11 +193,18 @@ export const flushSeriesSync = async (key: string): Promise<SeriesSyncSummary | 
             : ''),
       );
     } else {
+      const extraNotices: string[] = [];
+      if (summary.prunedOverridesCount > 0) {
+        extraNotices.push(`Pruned ${summary.prunedOverridesCount} orphaned overrides.`);
+      }
+      if (summary.autoMappedOverridesCount && summary.autoMappedOverridesCount > 0) {
+        extraNotices.push(
+          `Auto-mapped ${summary.autoMappedOverridesCount} sequential episode override(s).`,
+        );
+      }
       logger.info(
         `[ContinuousSync] Successfully synced "${summary.title}" (TVDB: ${summary.tvdbId}, ${summary.totalEpisodes} episode(s)) to catalog.` +
-          (summary.prunedOverridesCount > 0
-            ? ` Pruned ${summary.prunedOverridesCount} orphaned overrides.`
-            : ''),
+          (extraNotices.length > 0 ? ` ${extraNotices.join(' ')}` : ''),
       );
     }
 

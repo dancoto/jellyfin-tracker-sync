@@ -129,6 +129,7 @@ export interface OverridesSummary {
   showsWithOverrides: number;
   unmappedEpisodes: number;
   skippedEpisodes: number;
+  missingTmdbShows: number;
 }
 
 export interface OfficialEpisodeInfo {
@@ -157,6 +158,7 @@ export interface SeriesSyncResult {
   deleted?: boolean;
   totalEpisodes: number;
   prunedOverridesCount: number;
+  autoMappedOverridesCount?: number;
 }
 
 export interface SeriesSyncApiResponse {
@@ -175,6 +177,7 @@ export interface CatalogSyncResult {
   lastUpdated: string;
   prunedOverridesCount?: number;
   prunedShowsCount?: number;
+  autoMappedOverridesCount?: number;
 }
 
 export interface CatalogSyncApiResponse {
