@@ -17,15 +17,8 @@ export const handleMissingAnimeMapping = (
   episodeNumber: number,
   hasAniList: boolean,
   resolved: ReturnType<typeof defaultAnimeResolver.resolveEpisode>,
-  hasAnidb: boolean = Boolean(resolved?.anidb?.animeId),
 ): void => {
-  const missingAniList = !hasAniList && !resolved?.skipAniList && !resolved?.isSkipped;
-  const missingAnidb = !hasAnidb && !resolved?.skipAnidb && !resolved?.isSkipped;
-  if (!missingAniList && !missingAnidb) return;
-
-  const missingProviders: string[] = [];
-  if (missingAniList) missingProviders.push('AniList');
-  if (missingAnidb) missingProviders.push('AniDB');
+  if (hasAniList || resolved?.skipAniList || resolved?.isSkipped) return;
 
   const seriesTitle = event.seriesName ?? event.name;
   let actionNotice = '';
@@ -50,8 +43,6 @@ export const handleMissingAnimeMapping = (
       episodeName: episodeNumber === event.episodeNumber ? event.name : `Episode ${episodeNumber}`,
       anilistId: resolved?.anilist?.mediaId ?? null,
       anilistEpisode: resolved?.anilist?.episodeNumber ?? null,
-      anidbId: resolved?.anidb?.animeId ?? null,
-      anidbEpisode: resolved?.anidb?.episodeNumber ?? null,
     });
 
     if (overrideResult.added) {
@@ -76,7 +67,7 @@ export const handleMissingAnimeMapping = (
     notifiedAnimeCooldown.set(cooldownKey, now);
     sendNotification({
       title: `Missing Anime Mapping: ${seriesTitle}`,
-      body: `Show: ${seriesTitle}\nEpisode: S${seasonNumber}E${episodeNumber}\nTVDB: ${tvdbId ?? 'Not found in Jellyfin'}\nMissing: ${missingProviders.join(', ')}${actionNotice}`,
+      body: `Show: ${seriesTitle}\nEpisode: S${seasonNumber}E${episodeNumber}\nTVDB: ${tvdbId ?? 'Not found in Jellyfin'}\nMissing: AniList${actionNotice}`,
     });
   }
 };
@@ -86,15 +77,8 @@ export const handleMissingAnimeMovieMapping = (
   tvdbId: string | undefined,
   hasAniList: boolean,
   resolved: ReturnType<typeof defaultAnimeResolver.resolveMovie>,
-  hasAnidb: boolean = Boolean(resolved?.anidb?.animeId),
 ): void => {
-  const missingAniList = !hasAniList && !resolved?.skipAniList && !resolved?.isSkipped;
-  const missingAnidb = !hasAnidb && !resolved?.skipAnidb && !resolved?.isSkipped;
-  if (!missingAniList && !missingAnidb) return;
-
-  const missingProviders: string[] = [];
-  if (missingAniList) missingProviders.push('AniList');
-  if (missingAnidb) missingProviders.push('AniDB');
+  if (hasAniList || resolved?.skipAniList || resolved?.isSkipped) return;
 
   let actionNotice = '';
   const tmdbId = event.providerIds?.tmdb;
@@ -117,8 +101,6 @@ export const handleMissingAnimeMovieMapping = (
       episodeName: event.name,
       anilistId: resolved?.anilist?.mediaId ?? null,
       anilistEpisode: resolved?.anilist?.episodeNumber ?? null,
-      anidbId: resolved?.anidb?.animeId ?? null,
-      anidbEpisode: resolved?.anidb?.episodeNumber ?? null,
     });
 
     if (overrideResult.added) {
@@ -143,7 +125,7 @@ export const handleMissingAnimeMovieMapping = (
     notifiedAnimeCooldown.set(cooldownKey, now);
     sendNotification({
       title: `Missing Anime Movie Mapping: ${event.name}`,
-      body: `Movie: ${event.name}\nTVDB: ${tvdbId ?? 'Not found in Jellyfin'}\nTMDB: ${event.providerIds?.tmdb ?? 'None'}\nMissing: ${missingProviders.join(', ')}${actionNotice}`,
+      body: `Movie: ${event.name}\nTVDB: ${tvdbId ?? 'Not found in Jellyfin'}\nTMDB: ${event.providerIds?.tmdb ?? 'None'}\nMissing: AniList${actionNotice}`,
     });
   }
 };
@@ -170,7 +152,6 @@ export const checkAnimeMissingMappings = (
           tvdbId: seriesProviderIds.tvdb,
           tmdbId: seriesProviderIds.tmdb,
           anilistId: seriesProviderIds.anilist ?? event.providerIds.anilist,
-          anidbId: seriesProviderIds.anidb ?? event.providerIds.anidb,
           jellyfinSeriesId: event.seriesId ?? event.itemId,
         },
         event.seasonNumber,
@@ -178,11 +159,8 @@ export const checkAnimeMissingMappings = (
       );
 
       const hasAniList = Boolean(resolved?.anilist?.mediaId);
-      const hasAnidb = Boolean(resolved?.anidb?.animeId);
-      const missingAniList = !hasAniList && !resolved?.skipAniList && !resolved?.isSkipped;
-      const missingAnidb = !hasAnidb && !resolved?.skipAnidb && !resolved?.isSkipped;
 
-      if (missingAniList || missingAnidb) {
+      if (!hasAniList && !resolved?.skipAniList && !resolved?.isSkipped) {
         handleMissingAnimeMapping(
           event,
           seriesProviderIds.tvdb,
@@ -190,7 +168,6 @@ export const checkAnimeMissingMappings = (
           ep,
           hasAniList,
           resolved,
-          hasAnidb,
         );
       }
     }
@@ -200,17 +177,13 @@ export const checkAnimeMissingMappings = (
       imdbId: event.providerIds.imdb,
       tvdbId: event.providerIds.tvdb,
       anilistId: event.providerIds.anilist,
-      anidbId: event.providerIds.anidb,
       jellyfinSeriesId: event.itemId,
     });
 
     const hasAniList = Boolean(resolved?.anilist?.mediaId);
-    const hasAnidb = Boolean(resolved?.anidb?.animeId);
-    const missingAniList = !hasAniList && !resolved?.skipAniList && !resolved?.isSkipped;
-    const missingAnidb = !hasAnidb && !resolved?.skipAnidb && !resolved?.isSkipped;
 
-    if (missingAniList || missingAnidb) {
-      handleMissingAnimeMovieMapping(event, event.providerIds.tvdb, hasAniList, resolved, hasAnidb);
+    if (!hasAniList && !resolved?.skipAniList && !resolved?.isSkipped) {
+      handleMissingAnimeMovieMapping(event, event.providerIds.tvdb, hasAniList, resolved);
     }
   }
 };

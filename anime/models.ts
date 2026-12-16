@@ -35,13 +35,8 @@ export interface AnimeEpisodeResult {
     mediaId: number;
     episodeNumber: number;
   };
-  anidb?: {
-    animeId: number;
-    episodeNumber: number;
-  };
   isSkipped?: boolean;
   skipAniList?: boolean;
-  skipAnidb?: boolean;
 }
 
 export interface AnimeMovieResult {
@@ -51,20 +46,14 @@ export interface AnimeMovieResult {
     mediaId: number;
     episodeNumber: number;
   };
-  anidb?: {
-    animeId: number;
-    episodeNumber: number;
-  };
   isSkipped?: boolean;
   skipAniList?: boolean;
-  skipAnidb?: boolean;
 }
 
 export interface SeriesLookupQuery {
   tvdbId?: string;
   tmdbId?: string;
   anilistId?: string;
-  anidbId?: string;
   jellyfinSeriesId?: string;
 }
 
@@ -73,6 +62,5 @@ export interface MovieLookupQuery {
   imdbId?: string;
   tvdbId?: string;
   anilistId?: string;
-  anidbId?: string;
   jellyfinSeriesId?: string;
 }

@@ -110,9 +110,7 @@ export const pruneOrphanedOverrides = (
       if (
         Object.keys(episodes).length === 0 &&
         season.anilistId === undefined &&
-        season.anilistEpisodeOffset === undefined &&
-        season.anidbId === undefined &&
-        season.anidbEpisodeOffset === undefined
+        season.anilistEpisodeOffset === undefined
       ) {
         delete seasons[sKey];
       }

@@ -6,8 +6,6 @@ import type { SyncResponse } from './models';
 export type ScrobbleQueueItem =
   | {
       kind: 'anime_episode';
-      anidbId?: number;
-      anidbEpisode?: number;
       anilistId?: number;
       anilistEpisode?: number;
       episodeNumber: number;
@@ -20,7 +18,6 @@ export type ScrobbleQueueItem =
     }
   | {
       kind: 'anime_movie';
-      anidbId?: number;
       anilistId?: number;
       name: string;
       tmdbId?: string;
@@ -119,36 +116,7 @@ export const buildSyncPayload = (
         );
         continue;
       }
-      if (item.anidbId) {
-        const animeKey = `anidb:${item.anidbId}`;
-        let animeEntry = animeMap.get(animeKey);
-        if (!animeEntry) {
-          const ids: Record<string, any> = { anidb: String(item.anidbId) };
-          if (item.tvdbId) ids.tvdb = item.tvdbId;
-          if (item.tmdbId) ids.tmdb = item.tmdbId;
-          animeEntry = {
-            title: item.seriesName,
-            ids,
-            episodes: new Set(),
-          };
-          animeMap.set(animeKey, animeEntry);
-        }
-        animeEntry.episodes.add(item.anidbEpisode ?? item.episodeNumber);
-
-        const meta: NotFoundMeta = {
-          id: String(item.anidbId),
-          title: item.seriesName
-            ? `${item.seriesName} - ${item.episodeName}`
-            : (item.episodeName ?? 'Anime'),
-          link: `https://anidb.net/anime/${item.anidbId}`,
-          mediaType: 'anime series',
-          isAnime: true,
-          isSpecial: item.isSpecial,
-        };
-        notFoundMap.set(String(item.anidbId), meta);
-        if (item.seriesName) notFoundMap.set(item.seriesName, meta);
-        if (item.tvdbId) notFoundMap.set(item.tvdbId, meta);
-      } else if (item.anilistId) {
+      if (item.anilistId) {
         const animeKey = `anilist:${item.anilistId}`;
         let animeEntry = animeMap.get(animeKey);
         if (!animeEntry) {
@@ -177,10 +145,13 @@ export const buildSyncPayload = (
         notFoundMap.set(String(item.anilistId), meta);
         if (item.seriesName) notFoundMap.set(item.seriesName, meta);
         if (item.tvdbId) notFoundMap.set(item.tvdbId, meta);
+        if (item.tmdbId) notFoundMap.set(item.tmdbId, meta);
       } else {
         const showKey = item.tvdbId
           ? `tvdb:${item.tvdbId}`
-          : `title:${item.seriesName ?? 'unknown'}`;
+          : item.tmdbId
+            ? `tmdb:${item.tmdbId}`
+            : `title:${item.seriesName ?? 'unknown'}`;
         let showEntry = showsMap.get(showKey);
         if (!showEntry) {
           const ids: Record<string, any> = {};
@@ -202,7 +173,7 @@ export const buildSyncPayload = (
         }
         episodesSet.add(item.episodeNumber);
 
-        const fallbackId = item.tvdbId ?? item.seriesName ?? 'unknown';
+        const fallbackId = item.tvdbId ?? item.tmdbId ?? item.seriesName ?? 'unknown';
         const meta: NotFoundMeta = {
           id: fallbackId,
           title: item.seriesName
@@ -210,7 +181,9 @@ export const buildSyncPayload = (
             : (item.episodeName ?? 'Anime'),
           link: item.tvdbId
             ? `https://thetvdb.com/dereferrer/series/${item.tvdbId}`
-            : `https://simkl.com/search/?q=${encodeURIComponent(item.seriesName ?? item.episodeName ?? '')}`,
+            : item.tmdbId
+              ? `https://www.themoviedb.org/tv/${item.tmdbId}`
+              : `https://simkl.com/search/?q=${encodeURIComponent(item.seriesName ?? item.episodeName ?? '')}`,
           mediaType: 'anime series',
           isAnime: true,
           isSpecial: item.isSpecial,
@@ -218,23 +191,18 @@ export const buildSyncPayload = (
         notFoundMap.set(fallbackId, meta);
         if (item.seriesName) notFoundMap.set(item.seriesName, meta);
         if (item.tvdbId) notFoundMap.set(item.tvdbId, meta);
+        if (item.tmdbId) notFoundMap.set(item.tmdbId, meta);
       }
     } else if (item.kind === 'anime_movie') {
-      const movieKey = item.anidbId
-        ? `anidb:${item.anidbId}`
-        : item.anilistId
-          ? `anilist:${item.anilistId}`
-          : item.tmdbId
-            ? `tmdb:${item.tmdbId}`
-            : `title:${item.name}`;
+      const movieKey = item.anilistId
+        ? `anilist:${item.anilistId}`
+        : item.tmdbId
+          ? `tmdb:${item.tmdbId}`
+          : `title:${item.name}`;
       let movieEntry = moviesMap.get(movieKey);
       if (!movieEntry) {
         const ids: Record<string, any> = {};
-        if (item.anidbId) {
-          ids.anidb = String(item.anidbId);
-        } else if (item.anilistId) {
-          ids.anilist = String(item.anilistId);
-        }
+        if (item.anilistId) ids.anilist = String(item.anilistId);
         if (item.tmdbId) ids.tmdb = item.tmdbId;
         if (item.tvdbId) ids.tvdb = item.tvdbId;
         moviesMap.set(movieKey, {
@@ -243,19 +211,13 @@ export const buildSyncPayload = (
         });
       }
 
-      const id = item.anidbId
-        ? String(item.anidbId)
-        : item.anilistId
-          ? String(item.anilistId)
-          : (item.tmdbId ?? item.name);
+      const id = item.anilistId ? String(item.anilistId) : (item.tmdbId ?? item.name);
       const meta: NotFoundMeta = {
         id,
         title: item.name,
-        link: item.anidbId
-          ? `https://anidb.net/anime/${item.anidbId}`
-          : item.anilistId
-            ? `https://anilist.co/anime/${item.anilistId}`
-            : `https://simkl.com/search/?q=${encodeURIComponent(item.name)}`,
+        link: item.anilistId
+          ? `https://anilist.co/anime/${item.anilistId}`
+          : `https://simkl.com/search/?q=${encodeURIComponent(item.name)}`,
         mediaType: 'anime movie',
         isAnime: true,
         isSpecial: false,
@@ -465,7 +427,6 @@ export const sendSyncPayload = async (
 
         if (typeof nf === 'object' && nf) {
           const candidateKeys = [
-            nf.ids?.anidb,
             nf.ids?.anilist,
             nf.ids?.tvdb,
             nf.ids?.tmdb,

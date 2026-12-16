@@ -2,12 +2,10 @@ import { Component, computed, input, output, signal } from '@angular/core';
 import { CatalogEpisode, CatalogShow, OfficialEpisodeInfo, RawEpisodeOverride, RawShowOverride } from '../../models/types';
 import { EpisodeRowComponent } from '../episode-row/episode-row.component';
 import {
-  isEpisodeMissingAniDB,
   isEpisodeMissingAniList,
   isEpisodeOnDisk,
   isEpisodeOverridden,
   isEpisodeSkipped,
-  isEpisodeSkippedAniDB,
 } from '../../stores/overrides.store.utils';
 
 import { MatExpansionPanel, MatExpansionPanelContent, MatExpansionPanelHeader, MatExpansionPanelTitle } from '@angular/material/expansion';
@@ -29,12 +27,10 @@ export interface SeasonViewItem {
   label: string;
   episodes: EpisodeViewItem[];
   seasonMissing: number;
-  seasonMissingAnidb: number;
   seasonOverridden: number;
   seasonSkipped: number;
   isSeasonAllSkipped: boolean;
   anilistUrl?: string;
-  anidbUrl?: string;
 }
 
 @Component({
@@ -69,15 +65,15 @@ export class SeriesCardComponent {
   updateEpisode = output<{
     seasonNum: string;
     epNum: string;
-    field: 'anilistId' | 'anilistEpisode' | 'anidbId' | 'anidbEpisode';
+    field: 'anilistId' | 'anilistEpisode';
     value: string;
   }>();
-  useOfficialEpisode = output<{ seasonNum: string; epNum: string; provider?: 'anilist' | 'anidb' | 'all' }>();
-  toggleSkipEpisode = output<{ seasonNum: string; epNum: string; provider?: 'anilist' | 'anidb' }>();
-  clearOverrideEpisode = output<{ seasonNum: string; epNum: string; provider?: 'anilist' | 'anidb' | 'all' }>();
-  applyBatchSeason = output<{ seasonNum: string; anilistId?: number; anidbId?: number; provider: 'anilist' | 'anidb' }>();
-  applyOfficialSeason = output<{ seasonNum: string; provider?: 'anilist' | 'anidb' | 'all' }>();
-  skipUnmappedSeason = output<{ seasonNum: string; provider?: 'anilist' | 'anidb' | 'all' }>();
+  useOfficialEpisode = output<{ seasonNum: string; epNum: string }>();
+  toggleSkipEpisode = output<{ seasonNum: string; epNum: string }>();
+  clearOverrideEpisode = output<{ seasonNum: string; epNum: string }>();
+  applyBatchSeason = output<{ seasonNum: string; anilistId: number }>();
+  applyOfficialSeason = output<{ seasonNum: string }>();
+  skipUnmappedSeason = output<{ seasonNum: string }>();
 
   isTvdbNumeric = computed(() => {
     const id = this.tvdbId();
@@ -101,13 +97,7 @@ export class SeriesCardComponent {
     return `https://www.themoviedb.org/${type}/${encodeURIComponent(id)}`;
   });
 
-  anidbSearchUrl = computed(() => {
-    const query = encodeURIComponent(this.show().title || '');
-    return `https://anidb.net/anime/?adb.search=${query}&do.search=1`;
-  });
-
   batchInputs = signal<Record<string, string>>({});
-  anidbBatchInputs = signal<Record<string, string>>({});
 
   onExpandedChange(expanded: boolean) {
     if (expanded !== this.isOpen()) {
@@ -127,19 +117,8 @@ export class SeriesCardComponent {
     return isEpisodeSkipped(this.getOverrideEp(seasonNum, epNum));
   }
 
-  isEpSkippedAnidb(seasonNum: string, epNum: string): boolean {
-    return isEpisodeSkippedAniDB(this.getOverrideEp(seasonNum, epNum));
-  }
-
   isEpMissingAniList(seasonNum: string, epNum: string): boolean {
     return isEpisodeMissingAniList(
-      this.getOverrideEp(seasonNum, epNum),
-      this.getOfficialEp(seasonNum, epNum)
-    );
-  }
-
-  isEpMissingAnidb(seasonNum: string, epNum: string): boolean {
-    return isEpisodeMissingAniDB(
       this.getOverrideEp(seasonNum, epNum),
       this.getOfficialEp(seasonNum, epNum)
     );
@@ -171,36 +150,28 @@ export class SeriesCardComponent {
 
   showStats = computed(() => {
     let missing = 0;
-    let missingAnidb = 0;
     let overridden = 0;
     let skipped = 0;
     let total = 0;
 
     const s = this.show();
     for (const [, season] of Object.entries(s.seasons || {})) {
-      const sNum = String(season.seasonNumber);
       for (const [eKey, ep] of Object.entries(season.episodes || {})) {
         total++;
-        const onDisk = isEpisodeOnDisk(ep, s);
-        const alSkipped = this.isEpSkipped(sNum, eKey);
-        const adbSkipped = this.isEpSkippedAnidb(sNum, eKey);
-
-        if (alSkipped || adbSkipped) {
+        if (this.isEpSkipped(String(season.seasonNumber), eKey)) {
           skipped++;
+        } else if (this.isEpMissingAniList(String(season.seasonNumber), eKey)) {
+          if (isEpisodeOnDisk(ep, s)) {
+            missing++;
+          }
         }
-        if (!alSkipped && this.isEpMissingAniList(sNum, eKey) && onDisk) {
-          missing++;
-        }
-        if (!adbSkipped && this.isEpMissingAnidb(sNum, eKey) && onDisk) {
-          missingAnidb++;
-        }
-        if (this.isEpOverridden(sNum, eKey)) {
+        if (this.isEpOverridden(String(season.seasonNumber), eKey)) {
           overridden++;
         }
       }
     }
 
-    return { missing, missingAnidb, overridden, skipped, total };
+    return { missing, overridden, skipped, total };
   });
 
   sortedSeasons = computed<SeasonViewItem[]>(() => {
@@ -213,28 +184,21 @@ export class SeriesCardComponent {
         );
 
         let seasonMissing = 0;
-        let seasonMissingAnidb = 0;
         let seasonOverridden = 0;
         let seasonSkipped = 0;
         let primaryAnilistId: number | null = null;
-        let primaryAnidbId: number | null = null;
 
         const episodes: EpisodeViewItem[] = rawEpisodes.map(([epNum, epObj]) => {
           const exists = isEpisodeOnDisk(epObj, s);
           const official = this.getOfficialEp(seasonNum, epNum);
           const override = this.getOverrideEp(seasonNum, epNum);
 
-          const alSkipped = isEpisodeSkipped(override);
-          const adbSkipped = isEpisodeSkippedAniDB(override);
-
-          if (alSkipped || adbSkipped) {
+          if (isEpisodeSkipped(override)) {
             seasonSkipped++;
-          }
-          if (!alSkipped && isEpisodeMissingAniList(override, official) && exists) {
-            seasonMissing++;
-          }
-          if (!adbSkipped && isEpisodeMissingAniDB(override, official) && exists) {
-            seasonMissingAnidb++;
+          } else if (isEpisodeMissingAniList(override, official)) {
+            if (exists) {
+              seasonMissing++;
+            }
           }
           if (isEpisodeOverridden(override, official)) {
             seasonOverridden++;
@@ -245,14 +209,6 @@ export class SeriesCardComponent {
               primaryAnilistId = override.anilistId;
             } else if (override?.anilistId !== null && official?.anilistId) {
               primaryAnilistId = official.anilistId;
-            }
-          }
-
-          if (primaryAnidbId === null) {
-            if (override && typeof override.anidbId === 'number') {
-              primaryAnidbId = override.anidbId;
-            } else if (override?.anidbId !== null && official?.anidbId) {
-              primaryAnidbId = official.anidbId;
             }
           }
 
@@ -282,21 +238,16 @@ export class SeriesCardComponent {
         const anilistUrl = primaryAnilistId
           ? `https://anilist.co/anime/${primaryAnilistId}`
           : undefined;
-        const anidbUrl = primaryAnidbId
-          ? `https://anidb.net/anime/${primaryAnidbId}`
-          : undefined;
 
         return {
           seasonNum,
           label,
           episodes,
           seasonMissing,
-          seasonMissingAnidb,
           seasonOverridden,
           seasonSkipped,
           isSeasonAllSkipped,
           anilistUrl,
-          anidbUrl,
         };
       });
   });
@@ -311,29 +262,13 @@ export class SeriesCardComponent {
     if (!val) return;
     const num = parseInt(val, 10);
     if (Number.isInteger(num)) {
-      this.applyBatchSeason.emit({ seasonNum, anilistId: num, provider: 'anilist' });
+      this.applyBatchSeason.emit({ seasonNum, anilistId: num });
       this.batchInputs.update(current => ({ ...current, [seasonNum]: '' }));
-    }
-  }
-
-  updateAnidbBatchInput(seasonNum: string, event: Event) {
-    const value = (event.target as HTMLInputElement).value;
-    this.anidbBatchInputs.update(current => ({ ...current, [seasonNum]: value }));
-  }
-
-  handleApplyAnidbBatch(seasonNum: string) {
-    const val = this.anidbBatchInputs()[seasonNum]?.trim();
-    if (!val) return;
-    const num = parseInt(val, 10);
-    if (Number.isInteger(num)) {
-      this.applyBatchSeason.emit({ seasonNum, anidbId: num, provider: 'anidb' });
-      this.anidbBatchInputs.update(current => ({ ...current, [seasonNum]: '' }));
     }
   }
 
   handleCancel() {
     this.batchInputs.set({});
-    this.anidbBatchInputs.set({});
     this.cancelSeries.emit(this.tvdbId());
   }
 }

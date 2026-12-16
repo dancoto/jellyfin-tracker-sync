@@ -107,7 +107,7 @@ flowchart TD
 - **Automated Background Refresh**: Periodically checks and hot-swaps expired mapping caches in the background every 24 hours without server restarts, and supports manual on-demand reloads via `POST /mappings/refresh`.
 - **Strict Playback Scrobbling**: Only scrobbles media once playback finishes (reaching $\ge 80\%$ progress or marked played).
 - **Multi-User Friendly**: Supports multi-user households by mapping different Jellyfin usernames directly to their respective Simkl and AniList tokens.
-- **Failure Alerts via Apprise**: Sends clickable link alerts to your configured Apprise endpoint when an episode or movie has missing AniList or AniDB mappings.
+- **Failure Alerts via Apprise**: Sends clickable link alerts to your configured Apprise endpoint when an episode or movie has missing AniList mappings.
 
 ---
 

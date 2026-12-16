@@ -9,9 +9,6 @@ export interface RawEpisodeOverride {
   skipAniList?: boolean;
   anilistId?: string | number | null;
   anilistEpisode?: number | null;
-  skipAnidb?: boolean;
-  anidbId?: string | number | null;
-  anidbEpisode?: number | null;
   isSpecial?: boolean;
 }
 
@@ -19,8 +16,6 @@ export interface RawSeasonOverride {
   name?: string;
   anilistId?: string | number | null;
   anilistEpisodeOffset?: number;
-  anidbId?: string | number | null;
-  anidbEpisodeOffset?: number;
   episodes?: Record<string, RawEpisodeOverride>;
 }
 
@@ -38,10 +33,6 @@ export interface TvdbResolvedOverride {
   isExplicitNull?: boolean;
   anilistId?: number;
   anilistEpisode?: number;
-  skipAnidb?: boolean;
-  isExplicitAnidbNull?: boolean;
-  anidbId?: number;
-  anidbEpisode?: number;
   isSpecial?: boolean;
 }
 
@@ -54,8 +45,6 @@ export interface EnsureShowOverrideParams {
   episodeName?: string;
   anilistId?: string | number | null;
   anilistEpisode?: number | null;
-  anidbId?: string | number | null;
-  anidbEpisode?: number | null;
 }
 
 export interface EnsureShowOverrideResult {
@@ -190,10 +179,6 @@ export class TvdbOverridesIndex {
         anilistId: params.anilistId ?? null,
         anilistEpisode: params.anilistEpisode ?? (params.anilistId ? epNum : null),
       };
-      if (params.anidbId !== undefined || params.anidbEpisode !== undefined) {
-        epEntry.anidbId = params.anidbId ?? null;
-        epEntry.anidbEpisode = params.anidbEpisode ?? (params.anidbId ? epNum : null);
-      }
       episodes[epKey] = epEntry;
       if (!added) {
         added = true;
@@ -271,107 +256,49 @@ export class TvdbOverridesIndex {
       }
     }
 
-    // 2. Resolve episode configuration (with season-level fallback for whichever provider isn't specified at episode level)
+    // 2. Resolve episode configuration
     if (epConfig) {
       if (epConfig.skip) {
-        return { skip: true, skipAniList: true, skipAnidb: true };
+        return { skip: true, skipAniList: true };
       }
 
-      // AniList resolution
-      let skipAniList = Boolean(epConfig.skipAniList);
-      let isExplicitNull = !skipAniList && epConfig.anilistId === null;
-      let anilistId =
+      const skipAniList = Boolean(epConfig.skipAniList);
+      const isExplicitNull = !skipAniList && epConfig.anilistId === null;
+
+      const anilistId =
         !skipAniList && epConfig.anilistId !== undefined && epConfig.anilistId !== null
           ? parseInt(String(epConfig.anilistId), 10)
           : undefined;
-      let anilistEpisode =
-        !skipAniList
-          ? (epConfig.anilistEpisode ?? (Number.isInteger(anilistId) ? episodeNumber : undefined))
-          : undefined;
-
-      if (!skipAniList && epConfig.anilistId === undefined && season.anilistId !== undefined) {
-        if (season.anilistId === null) {
-          skipAniList = true;
-          isExplicitNull = true;
-        } else {
-          const parsedSeasonAl = parseInt(String(season.anilistId), 10);
-          if (Number.isInteger(parsedSeasonAl)) {
-            anilistId = parsedSeasonAl;
-            anilistEpisode =
-              epConfig.anilistEpisode ?? episodeNumber + (season.anilistEpisodeOffset ?? 0);
-          }
-        }
-      }
-
-      // AniDB resolution
-      let skipAnidb = Boolean(epConfig.skipAnidb);
-      let isExplicitAnidbNull = !skipAnidb && epConfig.anidbId === null;
-      let anidbId =
-        !skipAnidb && epConfig.anidbId !== undefined && epConfig.anidbId !== null
-          ? parseInt(String(epConfig.anidbId), 10)
-          : undefined;
-      let anidbEpisode =
-        !skipAnidb
-          ? (epConfig.anidbEpisode ?? (Number.isInteger(anidbId) ? episodeNumber : undefined))
-          : undefined;
-
-      if (!skipAnidb && epConfig.anidbId === undefined && season.anidbId !== undefined) {
-        if (season.anidbId === null) {
-          skipAnidb = true;
-          isExplicitAnidbNull = true;
-        } else {
-          const parsedSeasonAdb = parseInt(String(season.anidbId), 10);
-          if (Number.isInteger(parsedSeasonAdb)) {
-            anidbId = parsedSeasonAdb;
-            anidbEpisode =
-              epConfig.anidbEpisode ?? episodeNumber + (season.anidbEpisodeOffset ?? 0);
-          }
-        }
-      }
 
       return {
         skip: false,
         skipAniList,
         isExplicitNull,
         anilistId: Number.isInteger(anilistId) ? anilistId : undefined,
-        anilistEpisode: anilistEpisode ?? undefined,
-        skipAnidb,
-        isExplicitAnidbNull,
-        anidbId: Number.isInteger(anidbId) ? anidbId : undefined,
-        anidbEpisode: anidbEpisode ?? undefined,
+        anilistEpisode: epConfig.anilistEpisode ?? (anilistId ? episodeNumber : undefined),
         isSpecial: epConfig.isSpecial ?? seasonNumber === 0,
       };
     }
 
     // 3. Fallback to season-level 1:1 defaults
     const hasSeasonAniList = season.anilistId !== undefined;
-    const hasSeasonAnidb = season.anidbId !== undefined;
 
-    if (hasSeasonAniList || hasSeasonAnidb) {
+    if (hasSeasonAniList) {
       const skipAniList = season.anilistId === null;
+
       const anilistId =
         season.anilistId !== undefined && season.anilistId !== null
           ? parseInt(String(season.anilistId), 10)
           : undefined;
-      const anilistOffset = season.anilistEpisodeOffset ?? 0;
 
-      const skipAnidb = season.anidbId === null;
-      const anidbId =
-        season.anidbId !== undefined && season.anidbId !== null
-          ? parseInt(String(season.anidbId), 10)
-          : undefined;
-      const anidbOffset = season.anidbEpisodeOffset ?? 0;
+      const anilistOffset = season.anilistEpisodeOffset ?? 0;
 
       return {
         skip: false,
         skipAniList,
         isExplicitNull: season.anilistId === null,
         anilistId: Number.isInteger(anilistId) ? anilistId : undefined,
-        anilistEpisode: Number.isInteger(anilistId) ? episodeNumber + anilistOffset : undefined,
-        skipAnidb,
-        isExplicitAnidbNull: season.anidbId === null,
-        anidbId: Number.isInteger(anidbId) ? anidbId : undefined,
-        anidbEpisode: Number.isInteger(anidbId) ? episodeNumber + anidbOffset : undefined,
+        anilistEpisode: anilistId ? episodeNumber + anilistOffset : undefined,
         isSpecial: seasonNumber === 0,
       };
     }

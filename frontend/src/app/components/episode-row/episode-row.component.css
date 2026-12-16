@@ -1,6 +1,6 @@
 :host {
   display: table-row;
-  min-height: 70px;
+  height: 44px;
 }
 
 :host(.skipped-anilist-row) td {
@@ -85,60 +85,6 @@ td {
 
 .badge-official:hover {
   background: rgba(56, 189, 248, 0.25);
-}
-
-.provider-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.provider-subrow {
-  display: flex;
-  align-items: center;
-  min-height: 26px;
-}
-
-.provider-subrow-anidb {
-  padding-top: 0.25rem;
-  border-top: 1px dashed rgba(255, 255, 255, 0.06);
-}
-
-.provider-tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 30px;
-  height: 22px;
-  padding: 0 0.25rem;
-  border-radius: 4px;
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  box-sizing: border-box;
-  flex-shrink: 0;
-}
-
-.provider-tag-anilist {
-  background: rgba(236, 72, 153, 0.15);
-  color: #f472b6;
-  border: 1px solid rgba(236, 72, 153, 0.3);
-}
-
-.provider-tag-anidb {
-  background: rgba(99, 102, 241, 0.18);
-  color: #a5b4fc;
-  border: 1px solid rgba(129, 140, 248, 0.35);
-}
-
-.badge-official-anidb {
-  background: rgba(99, 102, 241, 0.15);
-  color: #a5b4fc;
-  border-color: rgba(129, 140, 248, 0.35);
-}
-
-.badge-official-anidb:hover {
-  background: rgba(99, 102, 241, 0.25);
 }
 
 .badge-none {
@@ -255,10 +201,4 @@ button.action-btn.btn-anilist-skipped {
   color: #c084fc;
   border-color: rgba(192, 132, 252, 0.4);
   background: rgba(192, 132, 252, 0.1);
-}
-
-button.action-btn.btn-anidb-skipped {
-  color: #a5b4fc;
-  border-color: rgba(129, 140, 248, 0.45);
-  background: rgba(99, 102, 241, 0.14);
 }
