@@ -21,10 +21,9 @@ describe('Simkl Scrobbler', () => {
       client_id: 'mock-simkl-client-id',
       users: { 'test-user': 'mock-simkl-user-token' },
     };
-    appConfig.ntfy = {
-      url: 'http://ntfy-mock',
-      token: 'mock-ntfy-token',
-      topic: 'mock-ntfy-topic',
+    appConfig.apprise = {
+      url: 'http://apprise-mock:8001/notify/apprise',
+      tag: 'mapping',
     };
 
     fetchMock = mock(() =>
@@ -116,6 +115,37 @@ describe('Simkl Scrobbler', () => {
       }
       expect(fetchMock).toHaveBeenCalled();
     });
+
+    test('should prefer anidb over anilist when both are provided', async () => {
+      const animeEpisode = {
+        episodeNumber: 1,
+        isSpecial: false,
+        anidb: { animeId: 9541, episodeNumber: 14 },
+        anilist: { mediaId: 16498, episodeNumber: 2 },
+      };
+
+      const event: NormalizedPlaybackEvent = {
+        notificationType: 'PlaybackStop',
+        username: 'test-user',
+        itemType: 'Episode',
+        name: 'Ep 14',
+        runTimeTicks: 1000,
+        playbackPositionTicks: 900,
+        progressPercentage: 90,
+        isCompleted: true,
+        providerIds: {},
+        seriesProviderIds: {},
+      };
+
+      const result = await scrobbleAnimeEpisode(animeEpisode, event, 'user-token');
+      expect(result.success).toBe(true);
+
+      const [, options] = fetchMock.mock.calls[0];
+      const body = JSON.parse(options.body);
+      expect(body.shows[0].ids.anidb).toBe(9541);
+      expect(body.shows[0].ids.anilist).toBeUndefined();
+      expect(body.shows[0].seasons[0].episodes[0].number).toBe(14);
+    });
   });
 
   describe('scrobbleAnimeMovie', () => {
@@ -171,6 +201,34 @@ describe('Simkl Scrobbler', () => {
         expect(result.watchStatus).toBe(WATCH_STATUS.COMPLETED);
       }
       expect(fetchMock).toHaveBeenCalled();
+    });
+
+    test('should prefer anidb over anilist for anime movies when both are provided', async () => {
+      const animeMovie = {
+        episodeNumber: 1,
+        anidb: { animeId: 7, episodeNumber: 1 },
+        anilist: { mediaId: 164, episodeNumber: 1 },
+      };
+      const event: NormalizedPlaybackEvent = {
+        notificationType: 'PlaybackStop',
+        username: 'test-user',
+        itemType: 'Movie',
+        name: 'Princess Mononoke',
+        runTimeTicks: 1000,
+        playbackPositionTicks: 900,
+        progressPercentage: 90,
+        isCompleted: true,
+        providerIds: {},
+        seriesProviderIds: {},
+      };
+
+      const result = await scrobbleAnimeMovie(animeMovie, event, 'user-token');
+      expect(result.success).toBe(true);
+
+      const [, options] = fetchMock.mock.calls[0];
+      const body = JSON.parse(options.body);
+      expect(body.movies[0].ids.anidb).toBe(7);
+      expect(body.movies[0].ids.anilist).toBeUndefined();
     });
   });
 

@@ -19,4 +19,10 @@ export class StatsBannerComponent {
     if (!s || s.totalEpisodes === 0) return 0;
     return Math.round((s.mappedEpisodes / s.totalEpisodes) * 100);
   });
+
+  anidbCoveragePercent = computed(() => {
+    const s = this.summary();
+    if (!s || s.totalEpisodes === 0) return 0;
+    return Math.round((s.mappedAnidbEpisodes / s.totalEpisodes) * 100);
+  });
 }

@@ -173,4 +173,116 @@ describe('Retire Redundant Overrides Engine', () => {
       unlinkSync(summary.backupPath);
     }
   });
+
+  test('should retire redundant AniDB overrides field-by-field without deleting non-redundant AniList overrides (and vice versa)', () => {
+    const dualPath = `/tmp/test-retire-dual-${Date.now()}-${Math.random().toString(36).slice(2)}.json`;
+    const initialOverrides = {
+      // Ep 1: Both AniList and AniDB match official -> retire whole show
+      '100001': {
+        title: 'Fully Redundant Dual Show',
+        seasons: {
+          '1': {
+            episodes: {
+              '1': {
+                name: 'Ep 1',
+                anilistId: 1111,
+                anilistEpisode: 1,
+                anidbId: 2222,
+                anidbEpisode: 1,
+              },
+            },
+          },
+        },
+      },
+      // Ep 1: AniList matches official, AniDB diverges -> retire ONLY AniList, keep AniDB
+      // Ep 2: AniDB matches official, AniList diverges -> retire ONLY AniDB, keep AniList
+      // Ep 3: Explicit anidbId null & skipAnidb -> never retired
+      '100002': {
+        title: 'Partial Redundant Show',
+        seasons: {
+          '1': {
+            episodes: {
+              '1': {
+                name: 'Ep 1',
+                anilistId: 3333,
+                anilistEpisode: 1,
+                anidbId: 9999,
+                anidbEpisode: 1,
+              },
+              '2': {
+                name: 'Ep 2',
+                anilistId: 8888,
+                anilistEpisode: 2,
+                anidbId: 4444,
+                anidbEpisode: 2,
+              },
+              '3': {
+                name: 'Ep 3',
+                anidbId: null,
+              },
+              '4': {
+                name: 'Ep 4',
+                skipAnidb: true,
+              },
+            },
+          },
+        },
+      },
+    };
+    writeFileSync(dualPath, JSON.stringify(initialOverrides, null, 2), 'utf-8');
+
+    try {
+      const mockResolver: any = {
+        resolveOfficialEpisode: (series: any, _seasonNumber: number, episodeNumber: number) => {
+          if (series.tvdbId === '100001') {
+            return {
+              anilist: { mediaId: 1111, episodeNumber },
+              anidb: { animeId: 2222, episodeNumber },
+              source: 'anibridge',
+            };
+          }
+          if (series.tvdbId === '100002') {
+            return {
+              anilist: { mediaId: 3333, episodeNumber },
+              anidb: { animeId: 4444, episodeNumber },
+              source: 'anibridge',
+            };
+          }
+          return null;
+        },
+        setTvdbOverrides: () => {},
+      };
+
+      const summary = retireRedundantOverrides({
+        customOverridesPath: dualPath,
+        resolver: mockResolver,
+      });
+
+      expect(summary.retiredCount).toBe(3); // 100001 E1 + 100002 E1 (AL) + 100002 E2 (ADB)
+      expect(summary.affectedShowsCount).toBe(2);
+
+      const updated = JSON.parse(readFileSync(dualPath, 'utf-8'));
+      expect(updated['100001']).toBeUndefined();
+
+      // 100002 E1: AniList removed, AniDB preserved
+      expect(updated['100002'].seasons['1'].episodes['1'].anilistId).toBeUndefined();
+      expect(updated['100002'].seasons['1'].episodes['1'].anidbId).toBe(9999);
+
+      // 100002 E2: AniDB removed, AniList preserved
+      expect(updated['100002'].seasons['1'].episodes['2'].anidbId).toBeUndefined();
+      expect(updated['100002'].seasons['1'].episodes['2'].anilistId).toBe(8888);
+
+      // 100002 E3 & E4: explicit null and skipAnidb preserved
+      expect(updated['100002'].seasons['1'].episodes['3'].anidbId).toBeNull();
+      expect(updated['100002'].seasons['1'].episodes['4'].skipAnidb).toBe(true);
+
+      if (summary.backupPath && existsSync(summary.backupPath)) {
+        unlinkSync(summary.backupPath);
+      }
+    } finally {
+      if (existsSync(dualPath)) {
+        unlinkSync(dualPath);
+      }
+    }
+  });
 });

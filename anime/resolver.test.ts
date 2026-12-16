@@ -142,6 +142,7 @@ describe('AniBridge Index & Resolver', () => {
       isSpecial: false,
       kind: 'regular',
       source: 'anibridge',
+      anidb: { animeId: 17617, episodeNumber: 5 },
     });
   });
 
@@ -157,6 +158,7 @@ describe('AniBridge Index & Resolver', () => {
       isSpecial: false,
       kind: 'regular',
       source: 'anibridge',
+      anidb: { animeId: 9541, episodeNumber: 10 },
     });
 
     // S2 Ep 3
@@ -166,6 +168,7 @@ describe('AniBridge Index & Resolver', () => {
       isSpecial: false,
       kind: 'regular',
       source: 'anibridge',
+      anidb: { animeId: 10944, episodeNumber: 3 },
     });
 
     // S3 Ep 5 (Part 1)
@@ -175,6 +178,7 @@ describe('AniBridge Index & Resolver', () => {
       isSpecial: false,
       kind: 'regular',
       source: 'anibridge',
+      anidb: { animeId: 13507, episodeNumber: 5 },
     });
 
     // S3 Ep 15 (Part 2)
@@ -184,6 +188,7 @@ describe('AniBridge Index & Resolver', () => {
       isSpecial: false,
       kind: 'regular',
       source: 'anibridge',
+      anidb: { animeId: 14226, episodeNumber: 3 },
     });
   });
 
@@ -198,6 +203,7 @@ describe('AniBridge Index & Resolver', () => {
       isSpecial: true,
       kind: 'special',
       source: 'anibridge',
+      anidb: { animeId: 9541, episodeNumber: 2 },
     });
   });
 
@@ -212,6 +218,7 @@ describe('AniBridge Index & Resolver', () => {
       isSpecial: false,
       kind: 'regular',
       source: 'anibridge',
+      anidb: { animeId: 11257, episodeNumber: 1 },
     });
   });
 
@@ -224,12 +231,35 @@ describe('AniBridge Index & Resolver', () => {
     expect(tmdbMovie).toEqual({
       episodeNumber: 1,
       source: 'anibridge',
+      anidb: { animeId: 7, episodeNumber: 1 },
     });
 
     const imdbMovie = resolver.resolveMovie({ imdbId: 'TT0119698' });
     expect(imdbMovie).toEqual({
       episodeNumber: 1,
       source: 'anibridge',
+      anidb: { animeId: 7, episodeNumber: 1 },
+    });
+  });
+
+  test('should resolve TMDB-only AniBridge show (without TVDB) to both AniDB and AniList', () => {
+    const aniBridge = AniBridgeIndex.parse({
+      'anidb:18888:R': {
+        'tmdb_show:987654:s1': { '1-12': '1-12' },
+        'anilist:177777': { '1-12': '1-12' },
+      },
+    });
+    const resolver = new AnimeResolver();
+    resolver.setIndices(aniBridge);
+
+    const res = resolver.resolveEpisode({ tmdbId: '987654' }, 1, 4);
+    expect(res).toEqual({
+      episodeNumber: 4,
+      isSpecial: false,
+      kind: 'regular',
+      source: 'anibridge',
+      anidb: { animeId: 18888, episodeNumber: 4 },
+      anilist: { mediaId: 177777, episodeNumber: 4 },
     });
   });
 
@@ -294,6 +324,7 @@ describe('Overrides & Fallback Precedence', () => {
       isSpecial: false,
       kind: 'regular',
       source: 'overrides',
+      anidb: { animeId: 999, episodeNumber: 1 },
     });
   });
 
@@ -309,6 +340,7 @@ describe('Overrides & Fallback Precedence', () => {
       isSpecial: false,
       kind: 'regular',
       source: 'animelist',
+      anidb: { animeId: 200, episodeNumber: 4 },
     });
   });
 
@@ -324,7 +356,61 @@ describe('Overrides & Fallback Precedence', () => {
       isSpecial: false,
       kind: 'regular',
       source: 'animelist',
+      anidb: { animeId: 201, episodeNumber: 2 },
     });
+  });
+
+  test('should merge partial TVDB overrides independently with official AniList and AniDB mappings', () => {
+    const aniBridgeSample = AniBridgeIndex.parse({
+      'anidb:17617:R': {
+        'tvdb_show:439265:s1': { '1-28': '1-28' },
+        'anilist:154587': { '1-28': '1-28' },
+      },
+    });
+    const tvdbOverrides = TvdbOverridesIndex.parse({
+      '439265': {
+        title: "Frieren: Beyond Journey's End",
+        seasons: {
+          '1': {
+            episodes: {
+              '1': {
+                name: 'Only AniList overridden',
+                anilistId: 99999,
+                anilistEpisode: 1,
+              },
+              '2': {
+                name: 'Only AniDB overridden',
+                anidbId: 88888,
+                anidbEpisode: 2,
+              },
+              '3': {
+                name: 'AniDB skipped, AniList official',
+                skipAnidb: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const resolver = new AnimeResolver();
+    resolver.setIndices(aniBridgeSample, null, null, tvdbOverrides);
+
+    // Ep 1: custom AniList, inherits official AniDB
+    const ep1 = resolver.resolveEpisode({ tvdbId: '439265' }, 1, 1);
+    expect(ep1?.anilist).toEqual({ mediaId: 99999, episodeNumber: 1 });
+    expect(ep1?.anidb).toEqual({ animeId: 17617, episodeNumber: 1 });
+
+    // Ep 2: custom AniDB, inherits official AniList
+    const ep2 = resolver.resolveEpisode({ tvdbId: '439265' }, 1, 2);
+    expect(ep2?.anidb).toEqual({ animeId: 88888, episodeNumber: 2 });
+    expect(ep2?.anilist).toEqual({ mediaId: 154587, episodeNumber: 2 });
+
+    // Ep 3: skipAnidb suppresses AniDB while inheriting official AniList
+    const ep3 = resolver.resolveEpisode({ tvdbId: '439265' }, 1, 3);
+    expect(ep3?.skipAnidb).toBe(true);
+    expect(ep3?.anidb).toBeUndefined();
+    expect(ep3?.anilist).toEqual({ mediaId: 154587, episodeNumber: 3 });
   });
 
   test('should fallback to official mapping if override episode exists without anilistId', () => {

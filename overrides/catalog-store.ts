@@ -94,7 +94,13 @@ export const pruneSparseOverrides = (overrides: RawTvdbOverrides): RawTvdbOverri
       const prunedEpisodes: Record<string, RawEpisodeOverride> = {};
 
       for (const [eKey, ep] of Object.entries(season.episodes || {})) {
-        if (ep.anilistId !== undefined || ep.skipAniList) {
+        if (
+          ep.anilistId !== undefined ||
+          ep.skipAniList ||
+          ep.anidbId !== undefined ||
+          ep.skipAnidb ||
+          ep.skip
+        ) {
           prunedEpisodes[eKey] = ep;
         }
       }
@@ -102,7 +108,9 @@ export const pruneSparseOverrides = (overrides: RawTvdbOverrides): RawTvdbOverri
       if (
         Object.keys(prunedEpisodes).length > 0 ||
         season.anilistId !== undefined ||
-        season.anilistEpisodeOffset !== undefined
+        season.anilistEpisodeOffset !== undefined ||
+        season.anidbId !== undefined ||
+        season.anidbEpisodeOffset !== undefined
       ) {
         prunedSeasons[sKey] = {
           ...season,

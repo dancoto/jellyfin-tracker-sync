@@ -34,9 +34,11 @@ interface MissingEpisodeEntry {
   seriesTmdbId?: string;
   episodeTvdbId?: string;
   episodeTmdbId?: string;
-  status: 'missing_anilist' | 'missing_tvdb';
+  status: 'missing_anilist' | 'missing_anidb' | 'missing_both' | 'missing_tvdb';
   resolvedAniListId?: number;
   resolvedAniListEpisode?: number;
+  resolvedAnidbId?: number;
+  resolvedAnidbEpisode?: number;
 }
 
 interface SeriesSummary {
@@ -45,6 +47,7 @@ interface SeriesSummary {
   seriesTmdbId?: string;
   missingCount: number;
   missingAniListCount: number;
+  missingAnidbCount: number;
   episodes: MissingEpisodeEntry[];
 }
 
@@ -57,6 +60,7 @@ interface AuditReport {
     totalSkipped: number;
     totalUnresolved: number;
     missingAniListCount: number;
+    missingAnidbCount: number;
     missingTvdbCount: number;
     affectedSeriesCount: number;
   };
@@ -277,6 +281,7 @@ export const runAudit = async () => {
       const tvdbId = sProv.tvdb ?? epProv.tvdb;
       const tmdbId = sProv.tmdb ?? epProv.tmdb;
       const anilistId = sProv.anilist ?? epProv.anilist;
+      const anidbId = sProv.anidb ?? epProv.anidb;
 
       if (!tvdbId) {
         unresolvedEpisodes.push({
@@ -298,6 +303,7 @@ export const runAudit = async () => {
           tvdbId,
           tmdbId,
           anilistId,
+          anidbId,
         },
         seasonNumber,
         episodeNumber,
@@ -309,15 +315,24 @@ export const runAudit = async () => {
       }
 
       const hasAniList = Boolean(resolved?.anilist?.mediaId) || Boolean(resolved?.skipAniList);
+      const hasAnidb = Boolean(resolved?.anidb?.animeId) || Boolean(resolved?.skipAnidb);
 
-      if (hasAniList) {
-        // Matched or intentionally skipped! Exclude from output as requested.
-        if (resolved?.skipAniList) {
+      if (hasAniList && hasAnidb) {
+        // Matched or intentionally skipped for both! Exclude from output as requested.
+        if (resolved?.skipAniList && resolved?.skipAnidb) {
           skippedCount++;
         } else {
           fullyMatchedCount++;
         }
       } else {
+        const status: MissingEpisodeEntry['status'] = !sProv.tvdb
+          ? 'missing_tvdb'
+          : !hasAniList && !hasAnidb
+            ? 'missing_both'
+            : !hasAniList
+              ? 'missing_anilist'
+              : 'missing_anidb';
+
         unresolvedEpisodes.push({
           seriesName,
           seasonNumber,
@@ -327,9 +342,11 @@ export const runAudit = async () => {
           seriesTmdbId: sProv.tmdb,
           episodeTvdbId: epProv.tvdb,
           episodeTmdbId: epProv.tmdb,
-          status: !sProv.tvdb ? 'missing_tvdb' : 'missing_anilist',
+          status,
           resolvedAniListId: resolved?.anilist?.mediaId,
           resolvedAniListEpisode: resolved?.anilist?.episodeNumber,
+          resolvedAnidbId: resolved?.anidb?.animeId,
+          resolvedAnidbEpisode: resolved?.anidb?.episodeNumber,
         });
       }
     }
@@ -349,11 +366,14 @@ export const runAudit = async () => {
   // Group by series
   const seriesGroups = new Map<string, SeriesSummary>();
   let missingAniListCount = 0;
+  let missingAnidbCount = 0;
   let missingTvdbCount = 0;
 
   for (const ep of unresolvedEpisodes) {
     const hasAniList = Boolean(ep.resolvedAniListId);
+    const hasAnidb = Boolean(ep.resolvedAnidbId);
     if (!hasAniList) missingAniListCount++;
+    if (!hasAnidb) missingAnidbCount++;
     if (ep.status === 'missing_tvdb') missingTvdbCount++;
 
     let group = seriesGroups.get(ep.seriesName);
@@ -364,13 +384,15 @@ export const runAudit = async () => {
         seriesTmdbId: ep.seriesTmdbId,
         missingCount: 0,
         missingAniListCount: 0,
+        missingAnidbCount: 0,
         episodes: [],
       };
       seriesGroups.set(ep.seriesName, group);
     }
 
     group.missingCount++;
-    if (ep.status === 'missing_anilist') group.missingAniListCount++;
+    if (ep.status === 'missing_anilist' || ep.status === 'missing_both') group.missingAniListCount++;
+    if (ep.status === 'missing_anidb' || ep.status === 'missing_both') group.missingAnidbCount++;
     group.episodes.push(ep);
   }
 
@@ -387,6 +409,7 @@ export const runAudit = async () => {
       totalSkipped: skippedCount,
       totalUnresolved: unresolvedEpisodes.length,
       missingAniListCount,
+      missingAnidbCount,
       missingTvdbCount,
       affectedSeriesCount: unresolvedBySeries.length,
     },
@@ -458,6 +481,9 @@ export const runAudit = async () => {
               anilistId: ep.resolvedAniListId ?? null,
               anilistEpisode:
                 ep.resolvedAniListEpisode ?? (ep.resolvedAniListId ? ep.episodeNumber : null),
+              anidbId: ep.resolvedAnidbId ?? null,
+              anidbEpisode:
+                ep.resolvedAnidbEpisode ?? (ep.resolvedAnidbId ? ep.episodeNumber : null),
             };
           }
         }
@@ -473,6 +499,7 @@ export const runAudit = async () => {
   console.log(`Fully matched (excluded):     ${fullyMatchedCount}`);
   console.log(`Total unresolved saved:       ${unresolvedEpisodes.length}`);
   console.log(`  - Missing AniList:          ${missingAniListCount}`);
+  console.log(`  - Missing AniDB:            ${missingAnidbCount}`);
   console.log(`  - Missing TVDB in Jellyfin: ${missingTvdbCount}`);
   console.log(`Affected series:              ${unresolvedBySeries.length}`);
   console.log(`Report written to:            ${resolvedOutputPath}`);

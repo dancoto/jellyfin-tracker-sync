@@ -10,74 +10,170 @@
 }
 <td class="ep-name" [matTooltip]="epName()">{{ epName() }}</td>
 <td>
-  @if (official(); as off) {
-    <a
-      [href]="'https://anilist.co/anime/' + off.anilistId"
-      target="_blank"
-      class="badge-official"
-      matTooltip="Official AniBridge / AnimeList mapping"
-    >
-      🌸 {{ off.anilistId }} <span class="official-sub">Ep {{ off.anilistEpisode }}</span> ↗
-    </a>
-  } @else {
-    <span class="badge-none">None / Unmapped</span>
-  }
-</td>
-<td>
-  <div class="id-input-group">
-    <input
-      type="text"
-      inputmode="numeric"
-      class="id-input"
-      [class.null-val]="isIdNullVal()"
-      [value]="anilistIdValue()"
-      [placeholder]="idInputPlaceholder()"
-      aria-label="Override AniList Media ID"
-      matTooltip="Override AniList Media ID (leave blank to use official mapping, or type null to unmap)"
-      (change)="onIdChange($event)"
-    />
-    <input
-      type="number"
-      class="id-input ep-sub-input"
-      [value]="anilistEpisodeValue()"
-      aria-label="AniList Episode Number"
-      matTooltip="AniList Episode Number"
-      (change)="onEpisodeChange($event)"
-    />
-    @let pill = statusPill();
-    <span class="override-pill" [class]="pill.class" [matTooltip]="pill.title">
-      {{ pill.text }}
-    </span>
+  <div class="provider-stack">
+    <div class="provider-subrow">
+      @if (official(); as off) {
+        @if (off.anilistId !== undefined) {
+          <a
+            [href]="'https://anilist.co/anime/' + off.anilistId"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="badge-official"
+            matTooltip="Official AniBridge / AnimeList AniList mapping"
+          >
+            🌸 {{ off.anilistId }} <span class="official-sub">Ep {{ off.anilistEpisode }}</span> ↗
+          </a>
+        } @else {
+          <span class="badge-none">🌸 None / Unmapped</span>
+        }
+      } @else {
+        <span class="badge-none">🌸 None / Unmapped</span>
+      }
+    </div>
+    <div class="provider-subrow provider-subrow-anidb">
+      @if (official(); as off) {
+        @if (off.anidbId !== undefined) {
+          <a
+            [href]="'https://anidb.net/anime/' + off.anidbId"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="badge-official badge-official-anidb"
+            matTooltip="Official AniBridge / AnimeList AniDB mapping (sent to Simkl)"
+          >
+            📦 {{ off.anidbId }} <span class="official-sub">Ep {{ off.anidbEpisode }}</span> ↗
+          </a>
+        } @else {
+          <span class="badge-none">📦 None / Unmapped</span>
+        }
+      } @else {
+        <span class="badge-none">📦 None / Unmapped</span>
+      }
+    </div>
   </div>
 </td>
 <td>
-  <div class="row-actions">
-    <button
-      mat-stroked-button
-      class="action-btn"
-      [disabled]="!official()"
-      matTooltip="Copy official AniList ID to override fields"
-      (click)="useOfficial.emit()"
-    >
-      📋 Official
-    </button>
-    @let skipped = isAniListSkipped();
-    <button
-      mat-stroked-button
-      class="action-btn"
-      [class.btn-anilist-skipped]="skipped"
-      [matTooltip]="skipped ? 'AniList skipped. Click to unskip.' : 'Skip AniList for this episode (will use TVDB for Simkl)'"
-      (click)="toggleSkip.emit()"
-    >
-      🌸 {{ skipped ? 'Skipped' : 'Skip' }}
-    </button>
-    <button
-      mat-stroked-button
-      class="action-btn"
-      matTooltip="Clear override (defaults to official mapping, or null if unmapped)"
-      (click)="clearOverride.emit()"
-    >
-      ∅ Clear
-    </button>
+  <div class="provider-stack">
+    <div class="provider-subrow">
+      <div class="id-input-group">
+        <span class="provider-tag provider-tag-anilist" matTooltip="AniList mapping">AL</span>
+        <input
+          type="text"
+          inputmode="numeric"
+          class="id-input"
+          [class.null-val]="isIdNullVal()"
+          [value]="anilistIdValue()"
+          [placeholder]="idInputPlaceholder()"
+          aria-label="Override AniList Media ID"
+          matTooltip="Override AniList Media ID (leave blank to use official mapping, or type null to unmap)"
+          (change)="onIdChange($event)"
+        />
+        <input
+          type="number"
+          class="id-input ep-sub-input"
+          [value]="anilistEpisodeValue()"
+          aria-label="AniList Episode Number"
+          matTooltip="AniList Episode Number"
+          (change)="onEpisodeChange($event)"
+        />
+        @let pill = statusPill();
+        <span class="override-pill" [class]="pill.class" [matTooltip]="pill.title">
+          {{ pill.text }}
+        </span>
+      </div>
+    </div>
+    <div class="provider-subrow provider-subrow-anidb">
+      <div class="id-input-group">
+        <span class="provider-tag provider-tag-anidb" matTooltip="AniDB mapping (sent to Simkl)">ADB</span>
+        <input
+          type="text"
+          inputmode="numeric"
+          class="id-input"
+          [class.null-val]="isAnidbIdNullVal()"
+          [value]="anidbIdValue()"
+          [placeholder]="anidbIdInputPlaceholder()"
+          aria-label="Override AniDB Anime ID"
+          matTooltip="Override AniDB Anime ID (leave blank to use official mapping, or type null to unmap)"
+          (change)="onAnidbIdChange($event)"
+        />
+        <input
+          type="number"
+          class="id-input ep-sub-input"
+          [value]="anidbEpisodeValue()"
+          aria-label="AniDB Episode Number"
+          matTooltip="AniDB Episode Number"
+          (change)="onAnidbEpisodeChange($event)"
+        />
+        @let adbPill = anidbStatusPill();
+        <span class="override-pill" [class]="adbPill.class" [matTooltip]="adbPill.title">
+          {{ adbPill.text }}
+        </span>
+      </div>
+    </div>
+  </div>
+</td>
+<td>
+  <div class="provider-stack">
+    <div class="provider-subrow">
+      <div class="row-actions">
+        <button
+          mat-stroked-button
+          class="action-btn"
+          [disabled]="!hasOfficialAniList()"
+          matTooltip="Copy official AniList ID to override fields"
+          (click)="useOfficial.emit('anilist')"
+        >
+          📋 Official
+        </button>
+        @let skipped = isAniListSkipped();
+        <button
+          mat-stroked-button
+          class="action-btn"
+          [class.btn-anilist-skipped]="skipped"
+          [matTooltip]="skipped ? 'AniList skipped. Click to unskip.' : 'Skip AniList for this episode'"
+          (click)="toggleSkip.emit('anilist')"
+        >
+          🌸 {{ skipped ? 'Skipped' : 'Skip' }}
+        </button>
+        <button
+          mat-stroked-button
+          class="action-btn"
+          matTooltip="Clear AniList override (reverts to official mapping)"
+          (click)="clearOverride.emit('anilist')"
+        >
+          ∅ Clear
+        </button>
+      </div>
+    </div>
+    <div class="provider-subrow provider-subrow-anidb">
+      <div class="row-actions">
+        <button
+          mat-stroked-button
+          class="action-btn"
+          [disabled]="!hasOfficialAnidb()"
+          matTooltip="Copy official AniDB ID to override fields"
+          (click)="useOfficial.emit('anidb')"
+        >
+          📋 Official
+        </button>
+        @let adbSkipped = isAnidbSkipped();
+        <button
+          mat-stroked-button
+          class="action-btn"
+          [class.btn-anidb-skipped]="adbSkipped"
+          [matTooltip]="adbSkipped ? 'AniDB skipped. Click to unskip.' : 'Skip AniDB for this episode (Simkl falls back to AniList/TVDB)'"
+          (click)="toggleSkip.emit('anidb')"
+        >
+          📦 {{ adbSkipped ? 'Skipped' : 'Skip' }}
+        </button>
+        <button
+          mat-stroked-button
+          class="action-btn"
+          matTooltip="Clear AniDB override (reverts to official mapping)"
+          (click)="clearOverride.emit('anidb')"
+        >
+          ∅ Clear
+        </button>
+      </div>
+    </div>
   </div>
 </td>

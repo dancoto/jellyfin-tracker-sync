@@ -550,4 +550,128 @@ describe('Auto-Map Sequential Season Overrides Engine', () => {
     expect(saved['800001']?.seasons?.['1']?.episodes?.['2']?.anilistId).toBe(80001);
     expect(saved['800002']?.seasons?.['1']?.episodes?.['2']).toBeUndefined();
   });
+
+  test('should automatically assign sequential AniDB IDs alongside AniList with independent episode offsets', () => {
+    const initialOverrides: RawTvdbOverrides = {
+      '900001': {
+        title: 'Split Cour Dual Anime',
+        seasons: {
+          '1': {
+            episodes: {
+              '13': {
+                name: 'Ep 13',
+                anilistId: 200002,
+                anilistEpisode: 1, // Cour 2 on AniList
+                anidbId: 18500,
+                anidbEpisode: 13, // Continuous on AniDB
+              },
+            },
+          },
+        },
+      },
+    };
+    writeFileSync(tempOverridesPath, JSON.stringify(initialOverrides, null, 2), 'utf-8');
+
+    const catalog: CatalogData = {
+      lastUpdated: '2026-12-16T10:00:00.000Z',
+      shows: {
+        '900001': {
+          tvdbId: '900001',
+          title: 'Split Cour Dual Anime',
+          seasons: {
+            '1': {
+              seasonNumber: 1,
+              episodes: {
+                '13': { episodeNumber: 13, name: 'Ep 13', exists: true },
+                '14': { episodeNumber: 14, name: 'Ep 14', exists: true },
+                '15': { episodeNumber: 15, name: 'Ep 15', exists: true },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const resolver = new AnimeResolver();
+    resolver.setIndices(null, null, null, null);
+
+    const summary = autoMapSequentialOverrides({
+      customOverridesPath: tempOverridesPath,
+      catalog,
+      resolver,
+    });
+
+    expect(summary.mappedEpisodesCount).toBe(2);
+    const saved = JSON.parse(readFileSync(tempOverridesPath, 'utf-8')) as RawTvdbOverrides;
+    expect(saved['900001']?.seasons?.['1']?.episodes?.['14']).toEqual({
+      name: 'Ep 14',
+      anilistId: 200002,
+      anilistEpisode: 2,
+      anidbId: 18500,
+      anidbEpisode: 14,
+    });
+    expect(saved['900001']?.seasons?.['1']?.episodes?.['15']).toEqual({
+      name: 'Ep 15',
+      anilistId: 200002,
+      anilistEpisode: 3,
+      anidbId: 18500,
+      anidbEpisode: 15,
+    });
+
+    const resolved15 = resolver.resolveEpisode({ tvdbId: '900001' }, 1, 15);
+    expect(resolved15?.anilist).toEqual({ mediaId: 200002, episodeNumber: 3 });
+    expect(resolved15?.anidb).toEqual({ animeId: 18500, episodeNumber: 15 });
+  });
+
+  test('should auto-map AniDB onto an episode that already has a manual AniList override without overwriting AniList', () => {
+    const initialOverrides: RawTvdbOverrides = {
+      '900002': {
+        title: 'Partial AniDB Inherit',
+        seasons: {
+          '1': {
+            episodes: {
+              '1': { name: 'Ep 1', anilistId: 10001, anilistEpisode: 1, anidbId: 19001, anidbEpisode: 1 },
+              '2': { name: 'Ep 2', anilistId: 99999, anilistEpisode: 2 }, // AniList already set, AniDB missing
+            },
+          },
+        },
+      },
+    };
+    writeFileSync(tempOverridesPath, JSON.stringify(initialOverrides, null, 2), 'utf-8');
+
+    const catalog: CatalogData = {
+      lastUpdated: '2026-12-16T10:00:00.000Z',
+      shows: {
+        '900002': {
+          tvdbId: '900002',
+          title: 'Partial AniDB Inherit',
+          seasons: {
+            '1': {
+              seasonNumber: 1,
+              episodes: {
+                '1': { episodeNumber: 1, name: 'Ep 1', exists: true },
+                '2': { episodeNumber: 2, name: 'Ep 2', exists: true },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const summary = autoMapSequentialOverrides({
+      customOverridesPath: tempOverridesPath,
+      catalog,
+      resolver: new AnimeResolver(),
+    });
+
+    expect(summary.mappedEpisodesCount).toBe(1);
+    const saved = JSON.parse(readFileSync(tempOverridesPath, 'utf-8')) as RawTvdbOverrides;
+    expect(saved['900002']?.seasons?.['1']?.episodes?.['2']).toEqual({
+      name: 'Ep 2',
+      anilistId: 99999, // Preserved!
+      anilistEpisode: 2,
+      anidbId: 19001, // Inherited!
+      anidbEpisode: 2,
+    });
+  });
 });

@@ -63,18 +63,35 @@
         <a
           [href]="'https://anilist.co/search/anime?search=' + (show().title || '')"
           target="_blank"
+          rel="noopener noreferrer"
           class="badge badge-search"
           matTooltip="Search series on AniList"
           (click)="$event.stopPropagation()"
         >
           🌸 Search AniList ↗
         </a>
+        <a
+          [href]="anidbSearchUrl()"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="badge badge-search"
+          matTooltip="Search series on AniDB"
+          (click)="$event.stopPropagation()"
+        >
+          📦 Search AniDB ↗
+        </a>
         @let stats = showStats();
         @if (stats.missing > 0) {
           <span class="badge badge-missing">
             🌸 {{ stats.missing }} Missing AniList
           </span>
-        } @else {
+        }
+        @if (stats.missingAnidb > 0) {
+          <span class="badge badge-missing-anidb">
+            📦 {{ stats.missingAnidb }} Missing AniDB
+          </span>
+        }
+        @if (stats.missing === 0 && stats.missingAnidb === 0) {
           <span class="badge badge-ok">
             ✓ {{ stats.total }} Mapped
           </span>
@@ -146,15 +163,27 @@
                 <a
                   [href]="season.anilistUrl"
                   target="_blank"
+                  rel="noopener noreferrer"
                   class="badge-anilist"
                   matTooltip="Open on AniList"
                 >
                   🌸 AniList ↗
                 </a>
               }
+              @if (season.anidbUrl) {
+                <a
+                  [href]="season.anidbUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="badge-anidb"
+                  matTooltip="Open on AniDB"
+                >
+                  📦 AniDB ↗
+                </a>
+              }
               @if (season.isSeasonAllSkipped) {
                 <span class="badge badge-anilist-skipped">
-                  🌸 Season Skipped (AniList)
+                  Skipped Season
                 </span>
               }
             </div>
@@ -163,17 +192,20 @@
               @if (season.seasonMissing > 0) {
                 · <span class="count-missing">🌸 {{ season.seasonMissing }} missing AniList</span>
               }
+              @if (season.seasonMissingAnidb > 0) {
+                · <span class="count-missing-anidb">📦 {{ season.seasonMissingAnidb }} missing AniDB</span>
+              }
               @if (season.seasonOverridden > 0) {
                 · <span class="count-overridden">⚡ {{ season.seasonOverridden }} overridden</span>
               }
               @if (season.seasonSkipped > 0 && !season.isSeasonAllSkipped) {
-                · <span class="count-skipped">🌸 {{ season.seasonSkipped }} skipped</span>
+                · <span class="count-skipped">Skipped: {{ season.seasonSkipped }}</span>
               }
             </span>
           </div>
 
           <div class="batch-fill-bar">
-            <span class="batch-label">🌸 Batch Fill Season {{ season.seasonNum }}:</span>
+            <span class="batch-label">🌸 Batch Fill S{{ season.seasonNum }}:</span>
             <input
               type="number"
               class="id-input"
@@ -188,23 +220,54 @@
               class="batch-btn"
               (click)="handleApplyBatch(season.seasonNum)"
             >
-              Apply to Season
+              Apply AniList
+            </button>
+
+            <span class="batch-divider"></span>
+
+            <span class="batch-label">📦 AniDB:</span>
+            <input
+              type="number"
+              class="id-input"
+              placeholder="AniDB ID"
+              [attr.aria-label]="'AniDB ID to apply across Season ' + season.seasonNum"
+              [value]="anidbBatchInputs()[season.seasonNum] || ''"
+              (input)="updateAnidbBatchInput(season.seasonNum, $event)"
+              (keyup.enter)="handleApplyAnidbBatch(season.seasonNum)"
+            />
+            <button
+              mat-stroked-button
+              class="batch-btn"
+              (click)="handleApplyAnidbBatch(season.seasonNum)"
+            >
+              Apply AniDB
+            </button>
+
+            <span class="batch-divider"></span>
+
+            <button
+              mat-stroked-button
+              class="batch-btn"
+              matTooltip="Copy official AniList and AniDB mappings for all episodes in this season"
+              (click)="applyOfficialSeason.emit({ seasonNum: season.seasonNum, provider: 'all' })"
+            >
+              📋 Apply Official
             </button>
             <button
               mat-stroked-button
               class="batch-btn"
-              matTooltip="Copy official AniList mappings for all episodes in this season"
-              (click)="applyOfficialSeason.emit({ seasonNum: season.seasonNum })"
+              matTooltip="Mark all episodes missing AniList in this season as skipped for AniList"
+              (click)="skipUnmappedSeason.emit({ seasonNum: season.seasonNum, provider: 'anilist' })"
             >
-              📋 Apply Official to Season
+              🌸 Skip Unmapped AL
             </button>
             <button
               mat-stroked-button
               class="batch-btn"
-              matTooltip="Mark all unmapped episodes in this season as skipped for AniList"
-              (click)="skipUnmappedSeason.emit({ seasonNum: season.seasonNum })"
+              matTooltip="Mark all episodes missing AniDB in this season as skipped for AniDB"
+              (click)="skipUnmappedSeason.emit({ seasonNum: season.seasonNum, provider: 'anidb' })"
             >
-              🌸 Skip Unmapped
+              📦 Skip Unmapped ADB
             </button>
           </div>
 
@@ -215,10 +278,10 @@
                 @if (!isMovie()) {
                   <th scope="col" style="width: 45px; text-align: center;">Disk</th>
                 }
-                <th scope="col" style="min-width: 220px;">Title</th>
-                <th scope="col" style="width: 190px;">Official AniList</th>
-                <th scope="col" style="width: 270px;">Override AniList</th>
-                <th scope="col" style="width: 240px; text-align: center;">Actions</th>
+                <th scope="col" style="min-width: 200px;">Title</th>
+                <th scope="col" style="width: 195px;">Official Mapping</th>
+                <th scope="col" style="width: 320px;">Override Mapping</th>
+                <th scope="col" style="width: 245px; text-align: center;">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -234,9 +297,9 @@
                   [official]="ep.official"
                   [override]="ep.override"
                   (updateField)="updateEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum, field: $event.field, value: $event.value })"
-                  (useOfficial)="useOfficialEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
-                  (toggleSkip)="toggleSkipEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
-                  (clearOverride)="clearOverrideEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
+                  (useOfficial)="useOfficialEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum, provider: $event })"
+                  (toggleSkip)="toggleSkipEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum, provider: $event })"
+                  (clearOverride)="clearOverrideEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum, provider: $event })"
                 ></tr>
               }
             </tbody>

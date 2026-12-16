@@ -31,10 +31,9 @@ describe('Main Webhook Handler', () => {
       client_id: 'mock-simkl-client-id',
       users: { 'test-user': 'mock-simkl-user-token' },
     };
-    appConfig.ntfy = {
-      url: 'http://ntfy-mock',
-      token: 'mock-ntfy-token',
-      topic: 'mock-ntfy-topic',
+    appConfig.apprise = {
+      url: 'http://apprise-mock:8001/notify/apprise',
+      tag: 'mapping',
     };
 
     // Setup AniBridge test mappings in resolver
@@ -106,10 +105,14 @@ describe('Main Webhook Handler', () => {
       if (url.includes('api.simkl.com/sync/history')) {
         const body = JSON.parse(options?.body || '{}');
         const isMovie = 'movies' in body;
-        const anilistId = isMovie
-          ? (body.movies?.[0]?.ids?.anilist ?? body.movies?.[0]?.ids?.tmdb)
-          : (body.anime?.[0]?.ids?.anilist ?? body.shows?.[0]?.ids?.tvdb);
-        const isNotFoundTest = String(anilistId) === '54321'; // 54321 simulates not_found
+        const trackedId = isMovie
+          ? (body.movies?.[0]?.ids?.anidb ??
+            body.movies?.[0]?.ids?.anilist ??
+            body.movies?.[0]?.ids?.tmdb)
+          : (body.anime?.[0]?.ids?.anidb ??
+            body.anime?.[0]?.ids?.anilist ??
+            body.shows?.[0]?.ids?.tvdb);
+        const isNotFoundTest = String(trackedId) === '54321'; // 54321 simulates not_found
 
         return Promise.resolve(
           new Response(
@@ -133,10 +136,10 @@ describe('Main Webhook Handler', () => {
                     ],
               },
               not_found: {
-                movies: isMovie && isNotFoundTest ? [anilistId] : [],
-                shows: !isMovie && isNotFoundTest ? [anilistId] : [],
-                anime: !isMovie && isNotFoundTest ? [anilistId] : [],
-                episodes: !isMovie && isNotFoundTest ? [anilistId] : [],
+                movies: isMovie && isNotFoundTest ? [trackedId] : [],
+                shows: !isMovie && isNotFoundTest ? [trackedId] : [],
+                anime: !isMovie && isNotFoundTest ? [trackedId] : [],
+                episodes: !isMovie && isNotFoundTest ? [trackedId] : [],
               },
             }),
           ),
@@ -178,7 +181,7 @@ describe('Main Webhook Handler', () => {
         );
       }
 
-      // Default mock response for ntfy
+      // Default mock response for Apprise
       return Promise.resolve(new Response(JSON.stringify({ ok: true })));
     });
 
@@ -249,7 +252,7 @@ describe('Main Webhook Handler', () => {
 
     expect(calls[0][0].toString()).toContain('api.simkl.com/sync/history');
     const simklBody = JSON.parse(calls[0][1].body);
-    expect(simklBody.anime[0].ids.anilist).toBe('16498');
+    expect(simklBody.anime[0].ids.anidb).toBe('9541');
     expect(simklBody.anime[0].episodes[0].number).toBe(1);
   });
 
@@ -460,11 +463,11 @@ describe('Main Webhook Handler', () => {
     expect(calls[1][0].toString()).toContain('series-jf-1');
     expect(calls[2][0].toString()).toContain('api.simkl.com/sync/history');
     const simklBody = JSON.parse(calls[2][1].body);
-    expect(simklBody.anime[0].ids.anilist).toBe('16498');
+    expect(simklBody.anime[0].ids.anidb).toBe('9541');
     expect(simklBody.anime[0].episodes[0].number).toBe(2);
   });
 
-  test('should send ntfy notification if movie returns not_found', async () => {
+  test('should send apprise notification if movie returns not_found', async () => {
     const payload: any = {
       NotificationUsername: 'test-user',
       ItemType: 'Movie',
@@ -486,14 +489,13 @@ describe('Main Webhook Handler', () => {
     expect(calls.length).toBe(2);
 
     expect(calls[0][0].toString()).toContain('api.simkl.com/sync/history');
-    expect(calls[1][0].toString()).toBe('http://ntfy-mock');
+    expect(calls[1][0].toString()).toBe('http://apprise-mock:8001/notify/apprise');
 
-    const ntfyBody = JSON.parse(calls[1][1].body);
-    expect(ntfyBody).toEqual({
+    const appriseBody = JSON.parse(calls[1][1].body);
+    expect(appriseBody).toEqual({
       title: 'Failed to update Simkl for anime movie',
-      message: 'Item: Not Found Anime Movie\nID: 54321\nLink: https://anilist.co/anime/54321',
-      priority: 4,
-      topic: 'mock-ntfy-topic',
+      body: 'Item: Not Found Anime Movie\nID: 54321\nLink: https://anidb.net/anime/54321',
+      tag: 'mapping',
     });
   });
 
@@ -520,9 +522,9 @@ describe('Main Webhook Handler', () => {
     const simklCalls = calls.filter((c: any) => c[0].toString().includes('api.simkl.com'));
     expect(simklCalls.length).toBe(1);
 
-    const ntfyCalls = calls.filter((c: any) => c[0].toString().includes('http://ntfy-mock'));
-    expect(ntfyCalls.length).toBe(1);
-    expect(JSON.parse(ntfyCalls[0][1].body).title).toContain('Missing Anime Mapping');
+    const appriseCalls = calls.filter((c: any) => c[0].toString().includes('http://apprise-mock'));
+    expect(appriseCalls.length).toBe(1);
+    expect(JSON.parse(appriseCalls[0][1].body).title).toContain('Missing Anime Mapping');
 
     const simklBody = JSON.parse(simklCalls[0][1].body);
     expect(simklBody.shows[0].title).toBe('Unmapped Anime');
@@ -554,11 +556,11 @@ describe('Main Webhook Handler', () => {
     );
     expect(simklCalls.length).toBe(0);
 
-    const ntfyCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('http://ntfy-mock'),
+    const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('http://apprise-mock'),
     );
-    expect(ntfyCalls.length).toBe(1);
-    expect(JSON.parse(ntfyCalls[0][1].body).title).toContain('Missing Anime Mapping');
+    expect(appriseCalls.length).toBe(1);
+    expect(JSON.parse(appriseCalls[0][1].body).title).toContain('Missing Anime Mapping');
   });
 
   test('should debounce and batch multiple rapid episode completions of a season into a single Simkl request', async () => {
@@ -596,7 +598,7 @@ describe('Main Webhook Handler', () => {
 
     const simklBody = JSON.parse(calls[0][1].body);
     expect(simklBody.anime.length).toBe(1);
-    expect(simklBody.anime[0].ids.anilist).toBe('16498');
+    expect(simklBody.anime[0].ids.anidb).toBe('9541');
     expect(simklBody.anime[0].episodes.length).toBe(5);
     expect(simklBody.anime[0].episodes.map((e: any) => e.number)).toEqual([1, 2, 3, 4, 5]);
   });
@@ -622,9 +624,9 @@ describe('Main Webhook Handler', () => {
     const simklCalls = calls.filter((c: any) => c[0].toString().includes('api.simkl.com'));
     expect(simklCalls.length).toBe(1);
 
-    const ntfyCalls = calls.filter((c: any) => c[0].toString().includes('http://ntfy-mock'));
-    expect(ntfyCalls.length).toBe(1);
-    expect(JSON.parse(ntfyCalls[0][1].body).title).toContain('Missing Anime Movie Mapping');
+    const appriseCalls = calls.filter((c: any) => c[0].toString().includes('http://apprise-mock'));
+    expect(appriseCalls.length).toBe(1);
+    expect(JSON.parse(appriseCalls[0][1].body).title).toContain('Missing Anime Movie Mapping');
 
     const simklBody = JSON.parse(simklCalls[0][1].body);
     expect(simklBody.movies).toBeDefined();
@@ -661,7 +663,7 @@ describe('Main Webhook Handler', () => {
     expect(calls[0][0].toString()).toContain('api.simkl.com/sync/history');
     const simklBody = JSON.parse(calls[0][1].body);
     expect(simklBody.anime.length).toBe(1);
-    expect(simklBody.anime[0].ids.anilist).toBe('16498');
+    expect(simklBody.anime[0].ids.anidb).toBe('9541');
     expect(simklBody.anime[0].episodes.map((e: any) => e.number)).toEqual([1, 2]);
   });
 
@@ -740,11 +742,11 @@ describe('Main Webhook Handler', () => {
     expect(fetchMock).toHaveBeenCalled();
     const calls = fetchMock.mock.calls;
 
-    // Both Simkl and AniList should be called
+    // Both Simkl (via AniDB) and AniList (via AniList ID) should be called
     const simklCalls = calls.filter((c: any) => c[0].toString().includes('api.simkl.com'));
     expect(simklCalls.length).toBe(1);
     const simklBody = JSON.parse(simklCalls[0][1].body);
-    expect(simklBody.anime[0].ids.anilist).toBe('16498');
+    expect(simklBody.anime[0].ids.anidb).toBe('9541');
     expect(simklBody.anime[0].episodes[0].number).toBe(1);
 
     const anilistCalls = calls.filter((c: any) => c[0].toString().includes('graphql.anilist.co'));
@@ -848,7 +850,9 @@ describe('Main Webhook Handler', () => {
     );
     expect(simklCalls.length).toBe(1);
     const simklBody = JSON.parse(simklCalls[0][1].body);
-    expect(simklBody.shows[0].ids.tvdb).toBe('77777');
+    // TVDB 77777 has AniDB 7777 mapping -> Simkl uses AniDB!
+    expect(simklBody.anime[0].ids.anidb).toBe('7777');
+    expect(simklBody.anime[0].episodes[0].number).toBe(1);
 
     const anilistCalls = fetchMock.mock.calls.filter((c: any) =>
       c[0].toString().includes('graphql.anilist.co'),
@@ -979,13 +983,13 @@ describe('Main Webhook Handler', () => {
     );
     expect(anilistCalls.length).toBeGreaterThan(0);
 
-    // Simkl was successfully called!
+    // Simkl was successfully called with AniDB ID!
     const simklCalls = fetchMock.mock.calls.filter((c: any) =>
       c[0].toString().includes('api.simkl.com'),
     );
     expect(simklCalls.length).toBe(1);
     const simklBody = JSON.parse(simklCalls[0][1].body);
-    expect(simklBody.anime[0].ids.anilist).toBe('16498');
+    expect(simklBody.anime[0].ids.anidb).toBe('9541');
   });
 
   test('should fall back to standard TVDB episode scrobble for Simkl when anime has no AniList mapping, while AniList is skipped', async () => {
@@ -1082,7 +1086,7 @@ describe('Main Webhook Handler', () => {
     expect(anilistCalls.length).toBe(0);
   });
 
-  test('should send ntfy notification and automatically add anime to mapping overrides when missing mappings', async () => {
+  test('should send apprise notification and automatically add anime to mapping overrides when missing mappings', async () => {
     appConfig.simkl.users = { 'test-user': 'mock-simkl-user-token' };
     appConfig.anilist = { users: { 'test-user': 'mock-anilist-user-token' } };
 
@@ -1108,18 +1112,19 @@ describe('Main Webhook Handler', () => {
     await handleWebhook(payload, { debounceMs: 50 });
     await new Promise((resolve) => setTimeout(resolve, 100));
 
-    // Ntfy notification was sent
-    const ntfyCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('http://ntfy-mock'),
+    // Apprise notification was sent
+    const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('http://apprise-mock'),
     );
-    expect(ntfyCalls.length).toBe(1);
-    const ntfyBody = JSON.parse(ntfyCalls[0][1].body);
-    expect(ntfyBody.title).toBe('Missing Anime Mapping: Unmapped Catch Anime');
-    expect(ntfyBody.message).toContain('Show: Unmapped Catch Anime');
-    expect(ntfyBody.message).toContain('Episode: S1E1');
-    expect(ntfyBody.message).toContain('TVDB: 776655');
-    expect(ntfyBody.message).toContain('Missing: AniList');
-    expect(ntfyBody.message).toContain('Added to mapping-overrides.json');
+    expect(appriseCalls.length).toBe(1);
+    const appriseBody = JSON.parse(appriseCalls[0][1].body);
+    expect(appriseBody.title).toBe('Missing Anime Mapping: Unmapped Catch Anime');
+    expect(appriseBody.body).toContain('Show: Unmapped Catch Anime');
+    expect(appriseBody.body).toContain('Episode: S1E1');
+    expect(appriseBody.body).toContain('TVDB: 776655');
+    expect(appriseBody.body).toContain('Missing: AniList');
+    expect(appriseBody.body).toContain('Added to mapping-overrides.json');
+    expect(appriseBody.tag).toBe('mapping');
 
     // And show was automatically added to resolver overrides!
     expect(defaultAnimeResolver.hasTvdbShow(tvdbId)).toBe(true);
@@ -1153,32 +1158,32 @@ describe('Main Webhook Handler', () => {
     await handleWebhook(payloadEp1, { debounceMs: 50 });
     await new Promise((resolve) => setTimeout(resolve, 100));
 
-    let ntfyCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('http://ntfy-mock'),
+    let appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('http://apprise-mock'),
     );
-    expect(ntfyCalls.length).toBe(1);
+    expect(appriseCalls.length).toBe(1);
 
     // Second episode within cooldown does NOT send another notification
     await handleWebhook(payloadEp2, { debounceMs: 50 });
     await new Promise((resolve) => setTimeout(resolve, 100));
 
-    ntfyCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('http://ntfy-mock'),
+    appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('http://apprise-mock'),
     );
-    expect(ntfyCalls.length).toBe(1);
+    expect(appriseCalls.length).toBe(1);
 
     // Clearing cooldown allows notification again
     clearNotificationCooldowns();
     await handleWebhook(payloadEp2, { debounceMs: 50 });
     await new Promise((resolve) => setTimeout(resolve, 100));
 
-    ntfyCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('http://ntfy-mock'),
+    appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('http://apprise-mock'),
     );
-    expect(ntfyCalls.length).toBe(2);
+    expect(appriseCalls.length).toBe(2);
   });
 
-  test('should trigger ntfy notification and add anime to mapping overrides on PlaybackStart without scrobbling', async () => {
+  test('should trigger apprise notification and add anime to mapping overrides on PlaybackStart without scrobbling', async () => {
     appConfig.simkl.users = { 'test-user': 'mock-simkl-user-token' };
     appConfig.anilist = { users: { 'test-user': 'mock-anilist-user-token' } };
 
@@ -1203,16 +1208,16 @@ describe('Main Webhook Handler', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    // Ntfy notification was sent
-    const ntfyCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('http://ntfy-mock'),
+    // Apprise notification was sent
+    const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('http://apprise-mock'),
     );
-    expect(ntfyCalls.length).toBe(1);
-    const ntfyBody = JSON.parse(ntfyCalls[0][1].body);
-    expect(ntfyBody.title).toBe('Missing Anime Mapping: Unmapped PlaybackStart Anime');
-    expect(ntfyBody.message).toContain('Show: Unmapped PlaybackStart Anime');
-    expect(ntfyBody.message).toContain('TVDB: 665544');
-    expect(ntfyBody.message).toContain('Added to mapping-overrides.json');
+    expect(appriseCalls.length).toBe(1);
+    const appriseBody = JSON.parse(appriseCalls[0][1].body);
+    expect(appriseBody.title).toBe('Missing Anime Mapping: Unmapped PlaybackStart Anime');
+    expect(appriseBody.body).toContain('Show: Unmapped PlaybackStart Anime');
+    expect(appriseBody.body).toContain('TVDB: 665544');
+    expect(appriseBody.body).toContain('Added to mapping-overrides.json');
 
     // Show added to resolver overrides
     expect(defaultAnimeResolver.hasTvdbShow(tvdbId)).toBe(true);
@@ -1229,7 +1234,7 @@ describe('Main Webhook Handler', () => {
     expect(anilistCalls.length).toBe(0);
   });
 
-  test('should trigger ntfy notification and add anime movie to mapping overrides on PlaybackStart without scrobbling', async () => {
+  test('should trigger apprise notification and add anime movie to mapping overrides on PlaybackStart without scrobbling', async () => {
     appConfig.simkl.users = { 'test-user': 'mock-simkl-user-token' };
     appConfig.anilist = { users: { 'test-user': 'mock-anilist-user-token' } };
 
@@ -1252,15 +1257,15 @@ describe('Main Webhook Handler', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    const ntfyCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('http://ntfy-mock'),
+    const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('http://apprise-mock'),
     );
-    expect(ntfyCalls.length).toBe(1);
-    const ntfyBody = JSON.parse(ntfyCalls[0][1].body);
-    expect(ntfyBody.title).toBe('Missing Anime Movie Mapping: Unmapped PlaybackStart Movie');
-    expect(ntfyBody.message).toContain('Movie: Unmapped PlaybackStart Movie');
-    expect(ntfyBody.message).toContain('TVDB: 554433');
-    expect(ntfyBody.message).toContain('Added to mapping-overrides.json');
+    expect(appriseCalls.length).toBe(1);
+    const appriseBody = JSON.parse(appriseCalls[0][1].body);
+    expect(appriseBody.title).toBe('Missing Anime Movie Mapping: Unmapped PlaybackStart Movie');
+    expect(appriseBody.body).toContain('Movie: Unmapped PlaybackStart Movie');
+    expect(appriseBody.body).toContain('TVDB: 554433');
+    expect(appriseBody.body).toContain('Added to mapping-overrides.json');
 
     expect(defaultAnimeResolver.hasTvdbShow(tvdbId)).toBe(true);
 
@@ -1270,7 +1275,7 @@ describe('Main Webhook Handler', () => {
     expect(simklCalls.length).toBe(0);
   });
 
-  test('should not trigger ntfy notification on PlaybackStart if anime is already mapped', async () => {
+  test('should not trigger apprise notification on PlaybackStart if anime is already mapped', async () => {
     appConfig.simkl.users = { 'test-user': 'mock-simkl-user-token' };
     appConfig.anilist = { users: { 'test-user': 'mock-anilist-user-token' } };
 
@@ -1296,7 +1301,7 @@ describe('Main Webhook Handler', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test('should scrobble to Simkl using TVDB ID and skip AniList when episode has skipAniList: true in overrides without sending ntfy', async () => {
+  test('should scrobble to Simkl using TVDB ID and skip AniList when episode has skipAniList: true in overrides without sending apprise', async () => {
     appConfig.simkl.users = { 'test-user': 'mock-simkl-user-token' };
     appConfig.anilist = {
       users: { 'test-user': 'mock-anilist-user-token' },
@@ -1311,6 +1316,7 @@ describe('Main Webhook Handler', () => {
               '1': {
                 name: 'Unmapped Anime Ep',
                 skipAniList: true,
+                skipAnidb: true,
               },
             },
           },
@@ -1352,14 +1358,14 @@ describe('Main Webhook Handler', () => {
     );
     expect(anilistCalls.length).toBe(0);
 
-    // No ntfy missing mapping notification should be sent
-    const ntfyCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('http://ntfy-mock'),
+    // No Apprise missing mapping notification should be sent
+    const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('http://apprise-mock'),
     );
-    expect(ntfyCalls.length).toBe(0);
+    expect(appriseCalls.length).toBe(0);
   });
 
-  test('should not send ntfy notification on PlaybackStart if episode has skipAniList: true in overrides', async () => {
+  test('should not send apprise notification on PlaybackStart if episode has skipAniList: true in overrides', async () => {
     appConfig.simkl.users = { 'test-user': 'mock-simkl-user-token' };
     appConfig.anilist = { users: { 'test-user': 'mock-anilist-user-token' } };
 
@@ -1372,6 +1378,7 @@ describe('Main Webhook Handler', () => {
               '1': {
                 name: 'Unmapped Special OVA',
                 skipAniList: true,
+                skipAnidb: true,
               },
             },
           },
@@ -1398,6 +1405,114 @@ describe('Main Webhook Handler', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('should fall back to AniList for Simkl when AniDB is skipped via skipAnidb: true, without sending apprise', async () => {
+    appConfig.simkl.users = { 'test-user': 'mock-simkl-user-token' };
+    appConfig.anilist = { users: { 'test-user': 'mock-anilist-user-token' } };
+
+    const tvdbOverrides = TvdbOverridesIndex.parse({
+      '267440': {
+        title: 'Attack on Titan',
+        seasons: {
+          '1': {
+            episodes: {
+              '1': {
+                name: 'To You, in 2000 Years',
+                skipAnidb: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    defaultAnimeResolver.setTvdbOverrides(tvdbOverrides);
+
+    const payload: any = {
+      NotificationUsername: 'test-user',
+      ItemType: 'Episode',
+      Name: 'To You, in 2000 Years',
+      SeriesName: 'Attack on Titan',
+      LibraryName: 'Anime Shows',
+      SeasonNumber: 1,
+      EpisodeNumber: 1,
+      NotificationType: 'PlaybackStop',
+      RunTimeTicks: 1000,
+      PlaybackPositionTicks: 900,
+      Series_Provider_tvdb: '267440',
+    };
+
+    await handleWebhook(payload, { debounceMs: 50 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    // Simkl falls back to AniList since AniDB is skipped
+    const simklCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('api.simkl.com'),
+    );
+    expect(simklCalls.length).toBe(1);
+    const simklBody = JSON.parse(simklCalls[0][1].body);
+    expect(simklBody.anime[0].ids.anilist).toBe('16498');
+    expect(simklBody.anime[0].ids.anidb).toBeUndefined();
+
+    // AniList still scrobbles normally
+    const anilistCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('graphql.anilist.co'),
+    );
+    expect(anilistCalls.length).toBe(2);
+
+    // No Apprise alert because AniDB was explicitly skipped
+    const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('http://apprise-mock'),
+    );
+    expect(appriseCalls.length).toBe(0);
+  });
+
+  test('should alert Missing: AniDB when AniList is mapped via override but AniDB is missing', async () => {
+    appConfig.simkl.users = { 'test-user': 'mock-simkl-user-token' };
+    appConfig.anilist = { users: { 'test-user': 'mock-anilist-user-token' } };
+
+    const tvdbOverrides = TvdbOverridesIndex.parse({
+      '313131': {
+        title: 'AniList Only Anime',
+        seasons: {
+          '1': {
+            episodes: {
+              '1': {
+                name: 'Episode 1',
+                anilistId: 55555,
+                anilistEpisode: 1,
+              },
+            },
+          },
+        },
+      },
+    });
+    defaultAnimeResolver.setIndices(null, null, null, tvdbOverrides);
+
+    const payload: any = {
+      NotificationUsername: 'test-user',
+      ItemType: 'Episode',
+      Name: 'Episode 1',
+      SeriesName: 'AniList Only Anime',
+      LibraryName: 'Anime Shows',
+      SeasonNumber: 1,
+      EpisodeNumber: 1,
+      NotificationType: 'PlaybackStart',
+      RunTimeTicks: 10000000,
+      PlaybackPositionTicks: 0,
+      Series_Provider_tvdb: '313131',
+    };
+
+    await handleWebhook(payload);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('http://apprise-mock'),
+    );
+    expect(appriseCalls.length).toBe(1);
+    const appriseBody = JSON.parse(appriseCalls[0][1].body);
+    expect(appriseBody.body).toContain('Missing: AniDB');
+    expect(appriseBody.body).not.toContain('Missing: AniList');
   });
 
   describe('Continuous Sync (ItemAdded Webhooks)', () => {

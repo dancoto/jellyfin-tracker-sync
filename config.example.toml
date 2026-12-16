@@ -32,10 +32,10 @@ your_jellyfin_username = "YOUR_SIMKL_USER_TOKEN"
 [anilist.users]
 # your_jellyfin_username = "YOUR_ANILIST_USER_TOKEN"
 
-[ntfy]
-url = "https://ntfy.sh"
-token = "YOUR_NTFY_TOKEN"
-topic = "media-sync-alerts"
+[apprise]
+url = "http://apprise.local:8001/notify/apprise"
+# Optional: Default Apprise tag (e.g. "mapping")
+tag = "mapping"
 
 [logging]
 # Log levels: "debug", "info", "warn", "error" (default: "info")

@@ -14,8 +14,10 @@ export interface AutoMappedOverrideDetail {
   title: string;
   season: number;
   episode: number;
-  anilistId: number;
-  anilistEpisode: number;
+  anilistId?: number;
+  anilistEpisode?: number;
+  anidbId?: number;
+  anidbEpisode?: number;
   inheritedFromEpisode: number;
 }
 
@@ -42,7 +44,7 @@ const isCatalogEpisodeOnDisk = (ep?: CatalogEpisode): boolean => {
   return true;
 };
 
-const parseNumericAnilistId = (value: string | number | null | undefined): number | null => {
+const parsePositiveNumericId = (value: string | number | null | undefined): number | null => {
   if (value === null || value === undefined) return null;
   if (typeof value === 'number') {
     return Number.isInteger(value) && value > 0 ? value : null;
@@ -53,15 +55,15 @@ const parseNumericAnilistId = (value: string | number | null | undefined): numbe
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 };
 
-const isEpisodeCoveredByOverride = (
+const getCoveringEpisodeOverride = (
   episodes: Record<string, RawEpisodeOverride>,
   episodeNumber: number,
-): boolean => {
+): RawEpisodeOverride | undefined => {
   if (episodes[String(episodeNumber)] !== undefined) {
-    return true;
+    return episodes[String(episodeNumber)];
   }
 
-  for (const key of Object.keys(episodes)) {
+  for (const [key, conf] of Object.entries(episodes)) {
     if (!key.includes('-')) continue;
     const [startStr, endStr] = key.split('-').map((s) => s.trim());
     if (!startStr || !endStr) continue;
@@ -73,11 +75,11 @@ const isEpisodeCoveredByOverride = (
       episodeNumber >= start &&
       episodeNumber <= end
     ) {
-      return true;
+      return conf;
     }
   }
 
-  return false;
+  return undefined;
 };
 
 const canUseOfficialResolver = (resolver?: AnimeResolver): resolver is AnimeResolver => {
@@ -176,8 +178,11 @@ export const autoMapSequentialOverrides = (
         continue;
       }
 
-      // Season-level shorthand already applies automatically to all episodes in this season
-      if (seasonOverride.anilistId !== undefined) {
+      const seasonHandlesAniList = seasonOverride.anilistId !== undefined;
+      const seasonHandlesAnidb = seasonOverride.anidbId !== undefined;
+
+      // Season-level shorthand already applies automatically for both providers
+      if (seasonHandlesAniList && seasonHandlesAnidb) {
         continue;
       }
 
@@ -198,8 +203,8 @@ export const autoMapSequentialOverrides = (
           continue;
         }
 
-        // Never overwrite an existing episode override (numeric ID, null, skip, skipAniList, or range)
-        if (isEpisodeCoveredByOverride(seasonOverride.episodes, epNum)) {
+        const existingCoverage = getCoveringEpisodeOverride(seasonOverride.episodes, epNum);
+        if (existingCoverage?.skip) {
           continue;
         }
 
@@ -213,70 +218,133 @@ export const autoMapSequentialOverrides = (
         }
 
         const prevEpOverride = seasonOverride.episodes[prevEpKey];
-        if (!prevEpOverride || prevEpOverride.skip || prevEpOverride.skipAniList) {
+        if (!prevEpOverride || prevEpOverride.skip) {
           continue;
         }
 
-        const prevAnilistId = parseNumericAnilistId(prevEpOverride.anilistId);
-        if (prevAnilistId === null) {
+        // Check AniList eligibility
+        const anilistCovered =
+          seasonHandlesAniList ||
+          existingCoverage?.skipAniList === true ||
+          existingCoverage?.anilistId !== undefined;
+
+        const prevAnilistId =
+          !anilistCovered && !prevEpOverride.skipAniList
+            ? parsePositiveNumericId(prevEpOverride.anilistId)
+            : null;
+        const targetAnilistEpisode =
+          prevAnilistId !== null
+            ? (typeof prevEpOverride.anilistEpisode === 'number' &&
+              Number.isInteger(prevEpOverride.anilistEpisode)
+                ? prevEpOverride.anilistEpisode
+                : prevEpNum) + 1
+            : null;
+
+        // Check AniDB eligibility
+        const anidbCovered =
+          seasonHandlesAnidb ||
+          existingCoverage?.skipAnidb === true ||
+          existingCoverage?.anidbId !== undefined;
+
+        const prevAnidbId =
+          !anidbCovered && !prevEpOverride.skipAnidb
+            ? parsePositiveNumericId(prevEpOverride.anidbId)
+            : null;
+        const targetAnidbEpisode =
+          prevAnidbId !== null
+            ? (typeof prevEpOverride.anidbEpisode === 'number' &&
+              Number.isInteger(prevEpOverride.anidbEpisode)
+                ? prevEpOverride.anidbEpisode
+                : prevEpNum) + 1
+            : null;
+
+        if (prevAnilistId === null && prevAnidbId === null) {
           continue;
         }
 
-        const prevAnilistEpisode =
-          typeof prevEpOverride.anilistEpisode === 'number' &&
-          Number.isInteger(prevEpOverride.anilistEpisode)
-            ? prevEpOverride.anilistEpisode
-            : prevEpNum;
-        const targetAnilistEpisode = prevAnilistEpisode + 1;
+        let shouldWriteAniList = prevAnilistId !== null && targetAnilistEpisode !== null;
+        let shouldWriteAnidb = prevAnidbId !== null && targetAnidbEpisode !== null;
 
-        if (checkOfficial) {
+        if (checkOfficial && (shouldWriteAniList || shouldWriteAnidb)) {
           const currOfficial = resolver.resolveOfficialEpisode(
             { tvdbId, tmdbId: effectiveTmdbId },
             seasonNum,
             epNum,
           );
+          let prevOfficial: ReturnType<AnimeResolver['resolveOfficialEpisode']> | undefined;
+          const getPrevOfficial = () => {
+            if (prevOfficial === undefined) {
+              prevOfficial = resolver.resolveOfficialEpisode(
+                { tvdbId, tmdbId: effectiveTmdbId },
+                seasonNum,
+                prevEpNum,
+              );
+            }
+            return prevOfficial;
+          };
 
-          if (currOfficial?.anilist) {
-            // Official mapping already matches identically -> keep overrides sparse
+          if (shouldWriteAniList && currOfficial?.anilist) {
             if (
               currOfficial.anilist.mediaId === prevAnilistId &&
               currOfficial.anilist.episodeNumber === targetAnilistEpisode
             ) {
-              continue;
+              shouldWriteAniList = false;
+            } else if (getPrevOfficial()?.anilist?.mediaId !== currOfficial.anilist.mediaId) {
+              shouldWriteAniList = false;
             }
+          }
 
-            // Only carry over a manual override across an official mapping if official still
-            // maps this episode to the same mediaId that the user overrode on prevEpNum
-            // (not when official transitions to a distinct AniList entry like Cour 2).
-            const prevOfficial = resolver.resolveOfficialEpisode(
-              { tvdbId, tmdbId: effectiveTmdbId },
-              seasonNum,
-              prevEpNum,
-            );
-            if (prevOfficial?.anilist?.mediaId !== currOfficial.anilist.mediaId) {
-              continue;
+          if (shouldWriteAnidb && currOfficial?.anidb) {
+            if (
+              currOfficial.anidb.animeId === prevAnidbId &&
+              currOfficial.anidb.episodeNumber === targetAnidbEpisode
+            ) {
+              shouldWriteAnidb = false;
+            } else if (getPrevOfficial()?.anidb?.animeId !== currOfficial.anidb.animeId) {
+              shouldWriteAnidb = false;
             }
           }
         }
 
-        seasonOverride.episodes[String(epNum)] = {
-          ...(catEp.name ? { name: catEp.name } : {}),
-          anilistId: prevAnilistId,
-          anilistEpisode: targetAnilistEpisode,
-        };
+        if (!shouldWriteAniList && !shouldWriteAnidb) {
+          continue;
+        }
 
-        summary.mappedEpisodesCount++;
-        affectedShows.add(tvdbId);
-        affectedTitles.add(title);
-        summary.details.push({
+        const existingDirect = seasonOverride.episodes[String(epNum)];
+        const updatedEp: RawEpisodeOverride = existingDirect
+          ? { ...existingDirect }
+          : catEp.name
+            ? { name: catEp.name }
+            : {};
+
+        const detail: AutoMappedOverrideDetail = {
           tvdbId,
           title,
           season: seasonNum,
           episode: epNum,
-          anilistId: prevAnilistId,
-          anilistEpisode: targetAnilistEpisode,
           inheritedFromEpisode: prevEpNum,
-        });
+        };
+
+        if (shouldWriteAniList && prevAnilistId !== null && targetAnilistEpisode !== null) {
+          updatedEp.anilistId = prevAnilistId;
+          updatedEp.anilistEpisode = targetAnilistEpisode;
+          detail.anilistId = prevAnilistId;
+          detail.anilistEpisode = targetAnilistEpisode;
+        }
+
+        if (shouldWriteAnidb && prevAnidbId !== null && targetAnidbEpisode !== null) {
+          updatedEp.anidbId = prevAnidbId;
+          updatedEp.anidbEpisode = targetAnidbEpisode;
+          detail.anidbId = prevAnidbId;
+          detail.anidbEpisode = targetAnidbEpisode;
+        }
+
+        seasonOverride.episodes[String(epNum)] = updatedEp;
+
+        summary.mappedEpisodesCount++;
+        affectedShows.add(tvdbId);
+        affectedTitles.add(title);
+        summary.details.push(detail);
       }
     }
   }

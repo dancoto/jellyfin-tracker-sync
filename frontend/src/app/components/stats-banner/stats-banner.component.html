@@ -36,7 +36,32 @@
     <mat-card-content class="stat-content">
       <div class="stat-label">Missing AniList</div>
       <div class="stat-val stat-val-danger">{{ s?.unmappedEpisodes ?? '...' }}</div>
-      <div class="stat-sub">Episodes unmapped</div>
+      <div class="stat-sub">{{ coveragePercent() }}% AniList coverage</div>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card
+    class="stat-card"
+    appearance="outlined"
+    role="button"
+    tabindex="0"
+    [class.active]="sel === 'missing-anidb'"
+    [attr.aria-pressed]="sel === 'missing-anidb'"
+    aria-label="Filter by missing AniDB shows"
+    (click)="selectFilter.emit('missing-anidb')"
+    (keydown.enter)="selectFilter.emit('missing-anidb')"
+    (keydown.space)="$event.preventDefault(); selectFilter.emit('missing-anidb')"
+  >
+    <mat-card-content class="stat-content">
+      <div class="stat-label">Missing AniDB</div>
+      <div
+        class="stat-val"
+        [class.stat-val-danger]="(s?.unmappedAnidbEpisodes ?? 0) > 0"
+        [class.stat-val-success]="(s?.unmappedAnidbEpisodes ?? 0) === 0"
+      >
+        {{ s?.unmappedAnidbEpisodes ?? '...' }}
+      </div>
+      <div class="stat-sub">{{ anidbCoveragePercent() }}% AniDB coverage</div>
     </mat-card-content>
   </mat-card>
 
@@ -72,9 +97,9 @@
     (keydown.space)="$event.preventDefault(); selectFilter.emit('skipped')"
   >
     <mat-card-content class="stat-content">
-      <div class="stat-label">AniList Skipped</div>
-      <div class="stat-val stat-val-purple">{{ s?.skippedEpisodes ?? '...' }}</div>
-      <div class="stat-sub">Specials / Non-AniList</div>
+      <div class="stat-label">Skipped</div>
+      <div class="stat-val stat-val-purple">{{ (s?.skippedEpisodes ?? 0) + (s?.skippedAnidbEpisodes ?? 0) }}</div>
+      <div class="stat-sub">AL: {{ s?.skippedEpisodes ?? 0 }} · ADB: {{ s?.skippedAnidbEpisodes ?? 0 }}</div>
     </mat-card-content>
   </mat-card>
 
@@ -85,15 +110,15 @@
     tabindex="0"
     [class.active]="sel === 'mapped'"
     [attr.aria-pressed]="sel === 'mapped'"
-    aria-label="Filter by completed AniList coverage shows"
+    aria-label="Filter by completed mapping coverage shows"
     (click)="selectFilter.emit('mapped')"
     (keydown.enter)="selectFilter.emit('mapped')"
     (keydown.space)="$event.preventDefault(); selectFilter.emit('mapped')"
   >
     <mat-card-content class="stat-content">
-      <div class="stat-label">AniList Coverage</div>
-      <div class="stat-val stat-val-success">{{ coveragePercent() }}%</div>
-      <div class="stat-sub">{{ s?.mappedEpisodes ?? 0 }} mapped episodes</div>
+      <div class="stat-label">Coverage</div>
+      <div class="stat-val stat-val-success">{{ coveragePercent() }}% / {{ anidbCoveragePercent() }}%</div>
+      <div class="stat-sub">AL {{ s?.mappedEpisodes ?? 0 }} · ADB {{ s?.mappedAnidbEpisodes ?? 0 }}</div>
     </mat-card-content>
   </mat-card>
 

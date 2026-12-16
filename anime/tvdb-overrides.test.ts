@@ -91,6 +91,10 @@ describe('TVDB Overrides Index & Resolver Integration', () => {
       isExplicitNull: false,
       anilistId: undefined,
       anilistEpisode: undefined,
+      skipAnidb: false,
+      isExplicitAnidbNull: false,
+      anidbId: undefined,
+      anidbEpisode: undefined,
       isSpecial: true,
     });
 
@@ -247,5 +251,60 @@ describe('TVDB Overrides Index & Resolver Integration', () => {
     expect(override).not.toBeNull();
     expect(override?.anilistId).toBe(998877);
     expect(override?.anilistEpisode).toBe(1);
+  });
+
+  test('should resolve episode-level and season-level AniDB overrides independently of AniList', () => {
+    const rawOverrides: RawTvdbOverrides = {
+      '123456': {
+        title: 'Dual Provider Show',
+        seasons: {
+          '1': {
+            anidbId: 11111,
+            anidbEpisodeOffset: 12,
+            episodes: {
+              '1': {
+                anilistId: 22222,
+                anilistEpisode: 1,
+              },
+              '2': {
+                anidbId: 33333,
+                anidbEpisode: 2,
+                skipAniList: true,
+              },
+              '3': {
+                anidbId: null,
+                anilistId: 22222,
+                anilistEpisode: 3,
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const index = TvdbOverridesIndex.parse(rawOverrides);
+    const resolver = new AnimeResolver();
+    resolver.setIndices(null, null, null, index);
+
+    // Ep 1: episode anilistId + season anidbId with offset
+    const ep1 = resolver.resolveEpisode({ tvdbId: '123456' }, 1, 1);
+    expect(ep1?.anilist).toEqual({ mediaId: 22222, episodeNumber: 1 });
+    expect(ep1?.anidb).toEqual({ animeId: 11111, episodeNumber: 13 });
+
+    // Ep 2: episode anidbId + skipAniList
+    const ep2 = resolver.resolveEpisode({ tvdbId: '123456' }, 1, 2);
+    expect(ep2?.anidb).toEqual({ animeId: 33333, episodeNumber: 2 });
+    expect(ep2?.skipAniList).toBe(true);
+    expect(ep2?.anilist).toBeUndefined();
+
+    // Ep 3: explicit anidbId: null overrides season anidbId
+    const ep3 = resolver.resolveEpisode({ tvdbId: '123456' }, 1, 3);
+    expect(ep3?.anidb).toBeUndefined();
+    expect(ep3?.anilist).toEqual({ mediaId: 22222, episodeNumber: 3 });
+
+    // Ep 4: season-level fallback only
+    const ep4 = resolver.resolveEpisode({ tvdbId: '123456' }, 1, 4);
+    expect(ep4?.anidb).toEqual({ animeId: 11111, episodeNumber: 16 });
+    expect(ep4?.anilist).toBeUndefined();
   });
 });
