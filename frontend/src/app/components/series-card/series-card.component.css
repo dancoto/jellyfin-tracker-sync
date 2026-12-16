@@ -129,6 +129,12 @@ mat-panel-title.series-title-group {
   color: #fbbf24;
 }
 
+.badge-missing-anidb {
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+  border: 1px solid rgba(129, 140, 248, 0.35);
+}
+
 .badge-ok {
   background: var(--success-bg);
   color: #34d399;
@@ -161,6 +167,29 @@ mat-panel-title.series-title-group {
 
 .badge-anilist:hover {
   background: rgba(236, 72, 153, 0.25);
+}
+
+.badge-anidb {
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  font-family: monospace;
+  font-size: 0.72rem;
+  text-decoration: none;
+  padding: 0 0.45rem;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 20px;
+  line-height: 20px;
+  box-sizing: border-box;
+  transition: background 0.15s;
+  font-weight: 500;
+}
+
+.badge-anidb:hover {
+  background: rgba(99, 102, 241, 0.28);
 }
 
 .badge-anilist-skipped {
@@ -244,6 +273,11 @@ button.header-btn {
   font-weight: 600;
 }
 
+.count-missing-anidb {
+  color: #a5b4fc;
+  font-weight: 600;
+}
+
 .count-overridden {
   color: #fbbf24;
   font-weight: 600;
@@ -271,6 +305,13 @@ button.header-btn {
   font-weight: 600;
 }
 
+.batch-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 0 0.15rem;
+}
+
 .id-input {
   background: var(--input-bg);
   border: 1px solid var(--card-border);
@@ -281,7 +322,7 @@ button.header-btn {
   border-radius: 4px;
   font-size: 0.8125rem;
   font-family: monospace;
-  width: 140px;
+  width: 115px;
   outline: none;
   box-sizing: border-box;
   transition: border-color 0.2s;

@@ -39,7 +39,7 @@ flowchart TD
     AniListBatch --> AniListAPI[AniList GraphQL API]
 
     AnimePipe -->|Missing Mappings| Alerts[webhook/alerts.ts]
-    Alerts --> Ntfy[ntfy/ - Notification Service]
+    Alerts --> Apprise[apprise/ - Notification Service]
 
     subgraph Web_UI["Web Dashboard & Single Page Application"]
         SPA["frontend/ (Angular 22 + Material UI)"] -->|Compiles to| Public["public/ static files"]
@@ -56,7 +56,7 @@ flowchart TD
 - **[webhook/](./webhook)**:
   - **`anime-pipeline.ts`**: Coordinates anime episode and movie scrobbling to Simkl and AniList, handling specials, standard fallbacks, and private library rules.
   - **`standard-pipeline.ts`**: Queries Jellyfin metadata fallback IDs and enqueues standard TV shows and movies directly to Simkl.
-  - **`alerts.ts`**: Manages missing mapping notification cooldowns (1 hour per show) and sends alerts via `ntfy`.
+  - **`alerts.ts`**: Manages missing mapping notification cooldowns (1 hour per show) and sends alerts via `Apprise`.
 - **[overrides/](./overrides)**:
   - **`catalog-db.ts`**: Fast, embedded SQLite storage engine powered by native `bun:sqlite` in WAL mode (`anime-catalog.db`). Replaces heavy JSON serialization with atomic row-level updates.
   - **`catalog-sync.ts`**: Scans Jellyfin anime libraries, streams additions, and performs mark-and-sweep deletion tracking for deleted files.
@@ -71,7 +71,7 @@ flowchart TD
 - **[jellyfin/](./jellyfin)**: Webhook normalizer and lightweight Jellyfin API client with in-memory caching to resolve series IDs and parent collection/library names if missing from the webhook payload.
 - **[simkl/](./simkl)**: Simkl API scrobbler with PKCE OAuth 2.0, token management, batch queuing, and retry handling.
 - **[anilist/](./anilist)**: AniList GraphQL scrobbler with token management, watch progress debouncing, rate-limit backoff, and privacy flags.
-- **[ntfy/](./ntfy)**: Generates and posts missing mapping and failure notifications to `ntfy` server topics.
+- **[apprise/](./apprise)**: Generates and posts missing mapping and failure notifications to an Apprise notification endpoint.
 - **[shared/](./shared)**: Strongly typed configuration management (`config.toml`) and unified logger.
 
 ---
@@ -107,7 +107,7 @@ flowchart TD
 - **Automated Background Refresh**: Periodically checks and hot-swaps expired mapping caches in the background every 24 hours without server restarts, and supports manual on-demand reloads via `POST /mappings/refresh`.
 - **Strict Playback Scrobbling**: Only scrobbles media once playback finishes (reaching $\ge 80\%$ progress or marked played).
 - **Multi-User Friendly**: Supports multi-user households by mapping different Jellyfin usernames directly to their respective Simkl and AniList tokens.
-- **Failure Alerts via ntfy**: Sends clickable link alerts to your configured `ntfy` topic when an episode or movie has missing AniList mappings.
+- **Failure Alerts via Apprise**: Sends clickable link alerts to your configured Apprise endpoint when an episode or movie has missing AniList or AniDB mappings.
 
 ---
 
@@ -118,7 +118,7 @@ flowchart TD
   - Register an application in the [Simkl Developer Console](https://api.simkl.org/api-reference/introduction).
 - **[AniList](https://anilist.co/) account** _(optional)_:
   - Register an application in [AniList Developer Settings](https://anilist.co/settings/developer).
-- **[ntfy](https://ntfy.sh/) server** _(optional, skipped if omitted from config)_
+- **[Apprise](https://github.com/caronc/apprise-api) API server** _(optional, skipped if omitted from config)_
 - **[Bun Runtime](https://bun.sh/) 1.X** installed locally.
 - **[Node.js](https://nodejs.org/) v22+** (only required when building the Angular frontend from source locally; handled automatically inside Docker).
 
@@ -199,10 +199,9 @@ client_secret = "YOUR_ANILIST_CLIENT_SECRET"
 [anilist.users]
 # Tokens can be automatically populated via the Web Dashboard at http://localhost:3000/
 
-[ntfy]
-url = "https://ntfy.sh"
-token = "YOUR_NTFY_AUTH_TOKEN"
-topic = "YOUR_NTFY_TOPIC"
+[apprise]
+url = "http://YOUR_APPRISE_SERVER:8001/notify/apprise"
+tag = "mapping"
 
 [logging]
 # Log levels: "debug", "info", "warn", "error" (default: "info")

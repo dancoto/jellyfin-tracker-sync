@@ -37,7 +37,7 @@ export type Config = {
     users: Record<string, UserTokenEntry>;
   };
   anilist?: AniListConfig;
-  ntfy?: { url: string; token: string; topic: string };
+  apprise?: { url: string; tag?: string };
   logging?: {
     level?: LogLevel;
   };
@@ -77,10 +77,10 @@ function validateConfig(config: any): asserts config is Config {
     }
   }
 
-  if (config.ntfy) {
-    if (!config.ntfy.url || !config.ntfy.token || !config.ntfy.topic) {
+  if (config.apprise) {
+    if (!config.apprise.url) {
       throw new Error(
-        'Optional "ntfy" block is present but missing required sub-properties (url, token, topic).',
+        'Optional "apprise" block is present but missing required sub-property (url).',
       );
     }
   }

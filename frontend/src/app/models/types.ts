@@ -70,6 +70,9 @@ export interface RawEpisodeOverride {
   skipAniList?: boolean;
   anilistId?: string | number | null;
   anilistEpisode?: number | null;
+  skipAnidb?: boolean;
+  anidbId?: string | number | null;
+  anidbEpisode?: number | null;
   isSpecial?: boolean;
 }
 
@@ -77,6 +80,8 @@ export interface RawSeasonOverride {
   name?: string;
   anilistId?: string | number | null;
   anilistEpisodeOffset?: number;
+  anidbId?: string | number | null;
+  anidbEpisodeOffset?: number;
   episodes?: Record<string, RawEpisodeOverride>;
 }
 
@@ -126,15 +131,20 @@ export interface OverridesSummary {
   totalShows: number;
   totalEpisodes: number;
   mappedEpisodes: number;
+  mappedAnidbEpisodes: number;
   showsWithOverrides: number;
   unmappedEpisodes: number;
+  unmappedAnidbEpisodes: number;
   skippedEpisodes: number;
+  skippedAnidbEpisodes: number;
   missingTmdbShows: number;
 }
 
 export interface OfficialEpisodeInfo {
-  anilistId: number;
-  anilistEpisode: number;
+  anilistId?: number;
+  anilistEpisode?: number;
+  anidbId?: number;
+  anidbEpisode?: number;
 }
 
 export type OfficialMappingsMap = Record<
@@ -199,8 +209,10 @@ export interface RetireDetail {
   title: string;
   season: number;
   episode: number;
-  anilistId: number;
-  anilistEpisode: number;
+  anilistId?: number;
+  anilistEpisode?: number;
+  anidbId?: number;
+  anidbEpisode?: number;
   source: string;
 }
 

@@ -244,9 +244,9 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
     expect(meta?.isSpecial).toBe(false);
   });
 
-  test('sendSyncPayload should suppress ntfy for not_found specials, but notify for regular episodes', async () => {
-    appConfig.ntfy = { url: 'http://ntfy.test', token: 'test-token', topic: 'test' };
-    const ntfyCalls: string[] = [];
+  test('sendSyncPayload should suppress apprise alert for not_found specials, but notify for regular episodes', async () => {
+    appConfig.apprise = { url: 'http://apprise.test/notify/apprise', tag: 'mapping' };
+    const appriseCalls: string[] = [];
 
     fetchMock = mock((url: string | URL) => {
       const u = url.toString();
@@ -263,8 +263,8 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
           ),
         );
       }
-      if (u.includes('ntfy.test')) {
-        ntfyCalls.push(u);
+      if (u.includes('apprise.test')) {
+        appriseCalls.push(u);
         return Promise.resolve(new Response(JSON.stringify({ ok: true })));
       }
       return Promise.resolve(new Response('ok'));
@@ -300,7 +300,46 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
       notFoundMap,
     );
 
-    // Only the regular episode (9999) should trigger an ntfy call, NOT the special (7740)!
-    expect(ntfyCalls.length).toBe(1);
+    // Only the regular episode (9999) should trigger an Apprise call, NOT the special (7740)!
+    expect(appriseCalls.length).toBe(1);
+  });
+
+  test('buildSyncPayload should prefer anidbId over anilistId for anime episodes and movies', () => {
+    const items = [
+      {
+        kind: 'anime_episode' as const,
+        anidbId: 9541,
+        anidbEpisode: 14,
+        anilistId: 16498,
+        anilistEpisode: 2,
+        episodeNumber: 14,
+        seasonNumber: 1,
+        isSpecial: false,
+        seriesName: 'Split Cour Anime',
+        episodeName: 'Episode 14',
+        tvdbId: '267440',
+      },
+      {
+        kind: 'anime_movie' as const,
+        anidbId: 7,
+        anilistId: 164,
+        name: 'Princess Mononoke',
+        tmdbId: '128',
+      },
+    ];
+
+    const { payload, notFoundMap } = buildSyncPayload(items);
+
+    expect(payload.anime?.length).toBe(1);
+    expect(payload.anime![0]!.ids.anidb).toBe('9541');
+    expect(payload.anime![0]!.ids.anilist).toBeUndefined();
+    expect(payload.anime![0]!.episodes).toEqual([{ number: 14 }]);
+    expect(notFoundMap.get('9541')?.link).toBe('https://anidb.net/anime/9541');
+
+    expect(payload.movies?.length).toBe(1);
+    expect(payload.movies![0]!.ids.anidb).toBe('7');
+    expect(payload.movies![0]!.ids.anilist).toBeUndefined();
+    expect(payload.movies![0]!.ids.tmdb).toBe('128');
+    expect(notFoundMap.get('7')?.link).toBe('https://anidb.net/anime/7');
   });
 });

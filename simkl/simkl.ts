@@ -14,6 +14,7 @@ export const scrobbleAnimeEpisode = async (
   animeEpisode: {
     episodeNumber: number;
     isSpecial?: boolean;
+    anidb?: { animeId: number; episodeNumber: number };
     anilist?: { mediaId: number; episodeNumber: number };
     tvdbId?: string;
   },
@@ -25,13 +26,18 @@ export const scrobbleAnimeEpisode = async (
   }
 
   const ids: Record<string, any> = {};
-  if (animeEpisode.anilist) {
+  if (animeEpisode.anidb) {
+    ids.anidb = animeEpisode.anidb.animeId;
+  } else if (animeEpisode.anilist) {
     ids.anilist = animeEpisode.anilist.mediaId;
   } else if (animeEpisode.tvdbId) {
     ids.tvdb = animeEpisode.tvdbId;
   }
 
-  const epNumber = animeEpisode.anilist?.episodeNumber ?? animeEpisode.episodeNumber;
+  const epNumber =
+    animeEpisode.anidb?.episodeNumber ??
+    animeEpisode.anilist?.episodeNumber ??
+    animeEpisode.episodeNumber;
 
   const episodePayload: TVPayload = {
     shows: [
@@ -59,13 +65,19 @@ export const scrobbleAnimeEpisode = async (
   return {
     success: false,
     reason: response.reason,
-    id: String(animeEpisode.anilist?.mediaId ?? animeEpisode.tvdbId ?? epNumber),
+    id: String(
+      animeEpisode.anidb?.animeId ??
+        animeEpisode.anilist?.mediaId ??
+        animeEpisode.tvdbId ??
+        epNumber,
+    ),
   };
 };
 
 export const scrobbleAnimeMovie = async (
   animeMovie: {
     episodeNumber: number;
+    anidb?: { animeId: number; episodeNumber: number };
     anilist?: { mediaId: number; episodeNumber: number };
     tmdbId?: string;
     tvdbId?: string;
@@ -78,7 +90,9 @@ export const scrobbleAnimeMovie = async (
     : WATCH_STATUS.WATCHING;
 
   const ids: Record<string, any> = {};
-  if (animeMovie.anilist) {
+  if (animeMovie.anidb) {
+    ids.anidb = animeMovie.anidb.animeId;
+  } else if (animeMovie.anilist) {
     ids.anilist = animeMovie.anilist.mediaId;
   } else if (animeMovie.tmdbId) {
     ids.tmdb = animeMovie.tmdbId;
@@ -107,7 +121,12 @@ export const scrobbleAnimeMovie = async (
   return {
     success: false,
     reason: response.reason,
-    id: String(animeMovie.anilist?.mediaId ?? animeMovie.tmdbId ?? event.name),
+    id: String(
+      animeMovie.anidb?.animeId ??
+        animeMovie.anilist?.mediaId ??
+        animeMovie.tmdbId ??
+        event.name,
+    ),
   };
 };
 
@@ -245,6 +264,7 @@ const sendPayload = async (
 
     const statusObj = data.added.statuses[0]?.request;
     const id =
+      (statusObj?.ids.anidb ? String(statusObj.ids.anidb) : undefined) ??
       (statusObj?.ids.anilist ? String(statusObj.ids.anilist) : undefined) ??
       (statusObj?.ids.tvdb ? String(statusObj.ids.tvdb) : undefined) ??
       (statusObj?.ids.tmdb ? String(statusObj.ids.tmdb) : undefined) ??

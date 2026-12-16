@@ -16,8 +16,10 @@
       <mat-label>Sort By</mat-label>
       <mat-select [value]="sort()" (selectionChange)="setSort($event.value)" aria-label="Sort anime shows">
         <mat-option value="missing-desc">🌸 Most Missing AniList</mat-option>
+        <mat-option value="missing-anidb-desc">📦 Most Missing AniDB</mat-option>
         <mat-option value="overridden-desc">⚡ Most Custom Overrides</mat-option>
         <mat-option value="missing-asc">Least Missing AniList</mat-option>
+        <mat-option value="missing-anidb-asc">Least Missing AniDB</mat-option>
         <mat-option value="title-asc">Title (A → Z)</mat-option>
         <mat-option value="default">Default (TVDB ID)</mat-option>
       </mat-select>
@@ -51,9 +53,23 @@
         [attr.aria-selected]="f === 'unmapped' || f === 'missing-anilist'"
         (click)="setFilter('unmapped')"
       >
-        🌸 Missing
+        🌸 Missing AniList
         @if (counts) {
           <span class="tab-badge">{{ counts.unmapped }}</span>
+        }
+      </button>
+
+      <button
+        mat-stroked-button
+        class="filter-tab-btn"
+        role="tab"
+        [class.active]="f === 'missing-anidb'"
+        [attr.aria-selected]="f === 'missing-anidb'"
+        (click)="setFilter('missing-anidb')"
+      >
+        📦 Missing AniDB
+        @if (counts) {
+          <span class="tab-badge">{{ counts.missingAnidb }}</span>
         }
       </button>
 

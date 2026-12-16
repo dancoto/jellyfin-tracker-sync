@@ -9,6 +9,7 @@ export type WatchStatus = (typeof WATCH_STATUS)[keyof typeof WATCH_STATUS];
 export type Show = {
   title?: string;
   ids: {
+    anidb?: string | number;
     anilist?: string | number;
     tvdb?: string;
     tmdb?: string;
@@ -30,6 +31,7 @@ export type Episode = {
 export type AnimeItem = {
   title?: string;
   ids: {
+    anidb?: string | number;
     anilist?: string | number;
     tvdb?: string;
     tmdb?: string;
@@ -42,6 +44,7 @@ export type AnimeItem = {
 export type Movie = {
   title?: string;
   ids: {
+    anidb?: string | number;
     anilist?: string | number;
     tmdb?: string;
     imdb?: string;
@@ -67,6 +70,7 @@ export type SyncResponse = {
     statuses: {
       request: {
         ids: {
+          anidb?: string | number;
           anilist?: string | number;
           tvdb?: string;
           tmdb?: string;
@@ -85,6 +89,7 @@ export type SyncResponse = {
 
 export interface ScrobbleIds {
   simkl?: number;
+  anidb?: number | string;
   anilist?: number | string;
   tvdb?: number | string;
   tmdb?: number | string;

@@ -1,4 +1,4 @@
-import { sendNotification } from '../ntfy';
+import { sendNotification } from '../apprise';
 import { logger } from '../shared/logger';
 
 export interface AniListScrobbleItem {
@@ -296,8 +296,7 @@ export const scrobbleToAniList = async (
   if (!result) {
     sendNotification({
       title: 'Failed to update AniList',
-      message: `Failed scrobbling "${displayTitle}" (Media ID: ${item.mediaId}) for user "${username}".`,
-      priority: 4,
+      body: `Failed scrobbling "${displayTitle}" (Media ID: ${item.mediaId}) for user "${username}".`,
     });
     return { success: false };
   }

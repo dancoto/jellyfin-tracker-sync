@@ -13,8 +13,10 @@ export interface RetireDetail {
   title: string;
   season: number;
   episode: number;
-  anilistId: number;
-  anilistEpisode: number;
+  anilistId?: number;
+  anilistEpisode?: number;
+  anidbId?: number;
+  anidbEpisode?: number;
   source: string;
 }
 
@@ -82,68 +84,126 @@ export const retireRedundantOverrides = (options: RetireOptions = {}): RetireSum
       const episodes = season.episodes || {};
 
       for (const [eKey, ep] of Object.entries(episodes)) {
-        // 1. Safety Guardrails: Never retire skips or explicit unmapped nulls
-        if (ep.skipAniList || ep.anilistId === null || ep.anilistId === undefined) {
+        if (ep.skip) {
           continue;
         }
 
-        const numericAnilistId =
-          typeof ep.anilistId === 'number'
-            ? ep.anilistId
-            : parseInt(String(ep.anilistId).trim(), 10);
+        // 1. Determine which providers have concrete numeric overrides to check
+        let numericAnilistId: number | null = null;
+        if (!ep.skipAniList && ep.anilistId !== null && ep.anilistId !== undefined) {
+          const parsed =
+            typeof ep.anilistId === 'number'
+              ? ep.anilistId
+              : parseInt(String(ep.anilistId).trim(), 10);
+          if (Number.isInteger(parsed)) {
+            numericAnilistId = parsed;
+          }
+        }
 
-        if (!Number.isInteger(numericAnilistId)) {
+        let numericAnidbId: number | null = null;
+        if (!ep.skipAnidb && ep.anidbId !== null && ep.anidbId !== undefined) {
+          const parsed =
+            typeof ep.anidbId === 'number'
+              ? ep.anidbId
+              : parseInt(String(ep.anidbId).trim(), 10);
+          if (Number.isInteger(parsed)) {
+            numericAnidbId = parsed;
+          }
+        }
+
+        if (numericAnilistId === null && numericAnidbId === null) {
           continue;
         }
 
         const eNum = parseInt(eKey, 10);
         const expectedEpNum = ep.anilistEpisode ?? eNum;
+        const expectedAnidbEpNum = ep.anidbEpisode ?? eNum;
 
         // 2. Resolve official mapping
         let off = resolver.resolveOfficialEpisode({ tvdbId, tmdbId: effectiveTmdbId }, sNum, eNum);
 
-        // Fallback: If Season 0 Episode 1 (standalone movie) is not a TV special, check official movie mapping
-        if (!off?.anilist && sNum === 0 && eNum === 1) {
+        // Fallback: If Season 0 Episode 1 (standalone movie) is missing official AniList or AniDB, check official movie mapping
+        if ((!off?.anilist || !off?.anidb) && sNum === 0 && eNum === 1) {
           const movieOff =
             typeof (resolver as any).resolveOfficialMovie === 'function'
               ? (resolver as any).resolveOfficialMovie({ tvdbId, tmdbId: effectiveTmdbId })
               : typeof resolver.resolveMovie === 'function'
                 ? resolver.resolveMovie({ tvdbId, tmdbId: effectiveTmdbId })
                 : null;
-          if (movieOff?.anilist) {
+          if (movieOff?.anilist || movieOff?.anidb) {
             off = {
-              episodeNumber: movieOff.episodeNumber,
-              isSpecial: false,
-              kind: 'regular',
-              source: movieOff.source,
-              anilist: movieOff.anilist,
+              episodeNumber: off?.episodeNumber ?? movieOff.episodeNumber,
+              isSpecial: off?.isSpecial ?? false,
+              kind: off?.kind ?? 'regular',
+              source: off?.source ?? movieOff.source,
+              anilist: off?.anilist ?? movieOff.anilist,
+              anidb: off?.anidb ?? movieOff.anidb,
             };
           }
         }
 
-        if (!off?.anilist) {
+        if (!off?.anilist && !off?.anidb) {
           continue;
         }
 
-        // 3. Exact Match Check: Both AniList Media ID and Episode Number must match
+        // 3. Exact Match Checks (field-by-field so retiring one provider never removes the other)
+        let retiredAniList = false;
+        let retiredAnidb = false;
+
         if (
+          numericAnilistId !== null &&
+          off.anilist &&
           off.anilist.mediaId === numericAnilistId &&
           off.anilist.episodeNumber === expectedEpNum
         ) {
-          // Identical match -> Safe to retire!
-          delete episodes[eKey];
+          delete ep.anilistId;
+          delete ep.anilistEpisode;
+          retiredAniList = true;
+        }
+
+        if (
+          numericAnidbId !== null &&
+          off.anidb &&
+          off.anidb.animeId === numericAnidbId &&
+          off.anidb.episodeNumber === expectedAnidbEpNum
+        ) {
+          delete ep.anidbId;
+          delete ep.anidbEpisode;
+          retiredAnidb = true;
+        }
+
+        if (retiredAniList || retiredAnidb) {
+          const hasRemainingOverride =
+            ep.anilistId !== undefined ||
+            Boolean(ep.skipAniList) ||
+            ep.anidbId !== undefined ||
+            Boolean(ep.skipAnidb) ||
+            Boolean(ep.skip);
+
+          if (!hasRemainingOverride) {
+            delete episodes[eKey];
+          }
+
           summary.retiredCount++;
           affectedShowSet.add(tvdbId);
           affectedTitles.add(title);
-          summary.details.push({
+
+          const detail: RetireDetail = {
             tvdbId,
             title,
             season: sNum,
             episode: eNum,
-            anilistId: numericAnilistId,
-            anilistEpisode: expectedEpNum,
             source: off.source || 'official',
-          });
+          };
+          if (retiredAniList && numericAnilistId !== null) {
+            detail.anilistId = numericAnilistId;
+            detail.anilistEpisode = expectedEpNum;
+          }
+          if (retiredAnidb && numericAnidbId !== null) {
+            detail.anidbId = numericAnidbId;
+            detail.anidbEpisode = expectedAnidbEpNum;
+          }
+          summary.details.push(detail);
         }
       }
 
@@ -151,7 +211,9 @@ export const retireRedundantOverrides = (options: RetireOptions = {}): RetireSum
       if (
         Object.keys(episodes).length === 0 &&
         season.anilistId === undefined &&
-        (season as RawSeasonOverride).anilistEpisodeOffset === undefined
+        (season as RawSeasonOverride).anilistEpisodeOffset === undefined &&
+        season.anidbId === undefined &&
+        (season as RawSeasonOverride).anidbEpisodeOffset === undefined
       ) {
         delete seasons[sKey];
       }

@@ -19,6 +19,7 @@ export class AniBridgeIndex {
   public readonly entriesByAnimeId: Map<string, AniBridgeEntry> = new Map();
   public readonly anilistByAnimeScope: Map<string, AniListTargetMapping[]> = new Map();
   public readonly anilistByTvdbSeason: Map<string, AniListTargetMapping[]> = new Map();
+  public readonly anilistByTmdbSeason: Map<string, AniListTargetMapping[]> = new Map();
   public readonly anilistMoviesByKey: Map<string, { mediaId: number; episodeNumber: number }> =
     new Map();
   public readonly moviesByKey: Map<string, MovieClaim> = new Map();
@@ -50,7 +51,9 @@ export class AniBridgeIndex {
 
         index.processEntryTargets(animeId, kind, targets);
       } else if (key.startsWith('tvdb_show:')) {
-        index.processTvdbShowNode(key, targets);
+        index.processShowNode(key, targets, index.anilistByTvdbSeason);
+      } else if (key.startsWith('tmdb_show:')) {
+        index.processShowNode(key, targets, index.anilistByTmdbSeason);
       } else if (
         key.startsWith('tvdb_movie:') ||
         key.startsWith('tmdb_movie:') ||
@@ -69,6 +72,7 @@ export class AniBridgeIndex {
     targets: Record<string, any>,
   ): void {
     const spansByTvdb = new Map<string, AniBridgeSpan[]>();
+    const spansByTmdb = new Map<string, AniBridgeSpan[]>();
 
     for (const [descriptor, mapping] of Object.entries(targets)) {
       if (typeof mapping !== 'object' || mapping === null) continue;
@@ -85,9 +89,9 @@ export class AniBridgeIndex {
 
       // Handle shows: tvdb_show:<id>:s<season>, tmdb_show:<id>:s<season>
       if (descriptor.startsWith('tvdb_show:')) {
-        this.processTvdbShowTarget(animeId, kind, descriptor, mapping, spansByTvdb);
+        this.processShowTarget(kind, descriptor, mapping, spansByTvdb);
       } else if (descriptor.startsWith('tmdb_show:')) {
-        this.processTmdbShowTarget(animeId, descriptor);
+        this.processShowTarget(kind, descriptor, mapping, spansByTmdb);
       } else if (descriptor.startsWith('anilist:')) {
         const id = parseInt(descriptor.slice('anilist:'.length), 10);
         if (Number.isInteger(id)) {
@@ -104,7 +108,9 @@ export class AniBridgeIndex {
     }
 
     // Register entries by TVDB
+    let primaryTvdbKey: string | undefined;
     for (const [seriesKey, spans] of spansByTvdb.entries()) {
+      primaryTvdbKey ??= seriesKey;
       const entry: AniBridgeEntry = {
         animeId,
         seriesKey,
@@ -119,6 +125,31 @@ export class AniBridgeIndex {
         this.entriesByTvdb.set(seriesKey, seriesList);
       }
       seriesList.push(entry);
+    }
+
+    // Register entries by TMDB (works for both TVDB+TMDB and TMDB-only shows)
+    for (const [tmdbId, spans] of spansByTmdb.entries()) {
+      const entry: AniBridgeEntry = {
+        animeId,
+        seriesKey: `tmdb:${tmdbId}`,
+        spans,
+      };
+
+      if (!this.entriesByAnimeId.has(animeId)) {
+        this.entriesByAnimeId.set(animeId, entry);
+      }
+
+      let tmdbList = this.entriesByTmdb.get(tmdbId);
+      if (!tmdbList) {
+        tmdbList = [];
+        this.entriesByTmdb.set(tmdbId, tmdbList);
+      }
+      tmdbList.push(entry);
+
+      if (primaryTvdbKey) {
+        this.tvdbToTmdbShow.set(primaryTvdbKey, tmdbId);
+        this.tmdbToTvdbShow.set(tmdbId, primaryTvdbKey);
+      }
     }
   }
 
@@ -157,14 +188,13 @@ export class AniBridgeIndex {
     }
   }
 
-  private processTvdbShowTarget(
-    animeId: string,
+  private processShowTarget(
     kind: EpisodeKind,
     descriptor: string,
     mapping: Record<string, any>,
-    spansByTvdb: Map<string, AniBridgeSpan[]>,
+    spansByShow: Map<string, AniBridgeSpan[]>,
   ): void {
-    // Descriptor: tvdb_show:<showId>:s<season>
+    // Descriptor: tvdb_show:<showId>:s<season> or tmdb_show:<showId>:s<season>
     const parts = descriptor.split(':');
     if (parts.length < 3) return;
 
@@ -175,10 +205,10 @@ export class AniBridgeIndex {
     const season = parseInt(seasonStr.slice(1), 10);
     if (!Number.isInteger(season)) return;
 
-    let spans = spansByTvdb.get(showId);
+    let spans = spansByShow.get(showId);
     if (!spans) {
       spans = [];
-      spansByTvdb.set(showId, spans);
+      spansByShow.set(showId, spans);
     }
 
     for (const [inEntryRaw, inSeasonRaw] of Object.entries(mapping)) {
@@ -201,30 +231,12 @@ export class AniBridgeIndex {
     }
   }
 
-  private processTmdbShowTarget(animeId: string, descriptor: string): void {
-    // Descriptor: tmdb_show:<showId>:s<season>
-    const parts = descriptor.split(':');
-    if (parts.length < 3) return;
-    const tmdbId = parts[1]!;
-
-    // Link by entry if TVDB is known
-    const entry = this.entriesByAnimeId.get(animeId);
-    if (entry) {
-      let tmdbList = this.entriesByTmdb.get(tmdbId);
-      if (!tmdbList) {
-        tmdbList = [];
-        this.entriesByTmdb.set(tmdbId, tmdbList);
-      }
-      if (!tmdbList.includes(entry)) {
-        tmdbList.push(entry);
-      }
-      this.tvdbToTmdbShow.set(entry.seriesKey, tmdbId);
-      this.tmdbToTvdbShow.set(tmdbId, entry.seriesKey);
-    }
-  }
-
-  private processTvdbShowNode(key: string, targets: Record<string, any>): void {
-    // Format: tvdb_show:<showId>:s<season>
+  private processShowNode(
+    key: string,
+    targets: Record<string, any>,
+    targetMap: Map<string, AniListTargetMapping[]>,
+  ): void {
+    // Format: tvdb_show:<showId>:s<season> or tmdb_show:<showId>:s<season>
     const parts = key.split(':');
     if (parts.length < 3) return;
 
@@ -243,10 +255,10 @@ export class AniBridgeIndex {
       if (descriptor.startsWith('anilist:')) {
         const id = parseInt(descriptor.slice('anilist:'.length), 10);
         if (Number.isInteger(id)) {
-          let list = this.anilistByTvdbSeason.get(seasonKey);
+          let list = targetMap.get(seasonKey);
           if (!list) {
             list = [];
-            this.anilistByTvdbSeason.set(seasonKey, list);
+            targetMap.set(seasonKey, list);
           }
           list.push({ anilistMediaId: id, mapping });
         }
@@ -445,8 +457,35 @@ export class AniBridgeIndex {
     seasonNumber: number,
     episodeNumber: number,
   ): { mediaId: number; episodeNumber: number } | null {
-    const seasonKey = `${tvdbId}:${seasonNumber}`;
-    const targets = this.anilistByTvdbSeason.get(seasonKey);
+    return this.resolveAniListFromSeasonMap(
+      this.anilistByTvdbSeason,
+      tvdbId,
+      seasonNumber,
+      episodeNumber,
+    );
+  }
+
+  public resolveAniListFromTmdb(
+    tmdbId: string,
+    seasonNumber: number,
+    episodeNumber: number,
+  ): { mediaId: number; episodeNumber: number } | null {
+    return this.resolveAniListFromSeasonMap(
+      this.anilistByTmdbSeason,
+      tmdbId,
+      seasonNumber,
+      episodeNumber,
+    );
+  }
+
+  private resolveAniListFromSeasonMap(
+    seasonMap: Map<string, AniListTargetMapping[]>,
+    showId: string,
+    seasonNumber: number,
+    episodeNumber: number,
+  ): { mediaId: number; episodeNumber: number } | null {
+    const seasonKey = `${showId}:${seasonNumber}`;
+    const targets = seasonMap.get(seasonKey);
     if (!targets) {
       return null;
     }

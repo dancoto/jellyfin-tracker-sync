@@ -32,6 +32,7 @@ export const checkIfAnimeFallback = (
         tvdbId: event.seriesProviderIds.tvdb,
         tmdbId: event.seriesProviderIds.tmdb,
         anilistId: event.seriesProviderIds.anilist ?? event.providerIds.anilist,
+        anidbId: event.seriesProviderIds.anidb ?? event.providerIds.anidb,
         jellyfinSeriesId: event.seriesId ?? event.itemId,
       },
       event.seasonNumber ?? 1,
@@ -45,6 +46,7 @@ export const checkIfAnimeFallback = (
       imdbId: event.providerIds.imdb,
       tvdbId: event.providerIds.tvdb,
       anilistId: event.providerIds.anilist,
+      anidbId: event.providerIds.anidb,
       jellyfinSeriesId: event.itemId,
     });
     return match !== null;
@@ -83,6 +85,7 @@ export const processAnimeEpisodeScrobble = async (
         tvdbId: seriesProviderIds.tvdb,
         tmdbId: seriesProviderIds.tmdb,
         anilistId: seriesProviderIds.anilist ?? event.providerIds.anilist,
+        anidbId: seriesProviderIds.anidb ?? event.providerIds.anidb,
         jellyfinSeriesId: event.seriesId ?? event.itemId,
       },
       event.seasonNumber,
@@ -90,8 +93,11 @@ export const processAnimeEpisodeScrobble = async (
     );
 
     const hasAniList = Boolean(resolved?.anilist?.mediaId);
+    const hasAnidb = Boolean(resolved?.anidb?.animeId);
+    const missingAniList = !hasAniList && !resolved?.skipAniList && !resolved?.isSkipped;
+    const missingAnidb = !hasAnidb && !resolved?.skipAnidb && !resolved?.isSkipped;
 
-    if (!hasAniList && !resolved?.skipAniList) {
+    if (missingAniList || missingAnidb) {
       handleMissingAnimeMapping(
         event,
         seriesProviderIds.tvdb,
@@ -99,10 +105,11 @@ export const processAnimeEpisodeScrobble = async (
         ep,
         hasAniList,
         resolved,
+        hasAnidb,
       );
     }
 
-    // 1. Simkl scrobbling
+    // 1. Simkl scrobbling (Prefer AniDB -> fallback to AniList -> fallback to TVDB/TMDB)
     if (simklToken) {
       if (isPrivate) {
         logger.info(
@@ -114,7 +121,36 @@ export const processAnimeEpisodeScrobble = async (
           logger.info(
             `[Simkl] Skipping anime special "${event.seriesName ?? event.name}" (S0E${ep}) - Anime specials are excluded from Simkl to prevent mis-scrobbles.`,
           );
-        } else if (hasAniList && !resolved?.skipAniList) {
+        } else if (hasAnidb && !resolved?.skipAnidb && !resolved?.isSkipped) {
+          console.log(
+            `Mapped anime "${event.seriesName ?? event.name}" S${event.seasonNumber}E${ep} -> AniDB ${resolved!.anidb!.animeId} Ep ${resolved!.anidb!.episodeNumber} (${resolved!.source})`,
+          );
+
+          try {
+            await enqueueScrobble(
+              event.username,
+              simklToken,
+              {
+                kind: 'anime_episode',
+                anidbId: resolved!.anidb!.animeId,
+                anidbEpisode: resolved!.anidb!.episodeNumber,
+                episodeNumber: ep,
+                isSpecial: false,
+                seriesName: event.seriesName,
+                episodeName: ep === startEp ? event.name : `Episode ${ep}`,
+                tvdbId: seriesProviderIds.tvdb,
+                tmdbId: seriesProviderIds.tmdb,
+                seasonNumber: event.seasonNumber,
+              },
+              options,
+            );
+          } catch (err) {
+            logger.error(
+              `[Simkl] Failed to enqueue scrobble for anime episode "${event.name}":`,
+              err,
+            );
+          }
+        } else if (hasAniList && !resolved?.skipAniList && !resolved?.isSkipped) {
           console.log(
             `Mapped anime "${event.seriesName ?? event.name}" S${event.seasonNumber}E${ep} -> AniList ${resolved!.anilist!.mediaId} Ep ${resolved!.anilist!.episodeNumber} (${resolved!.source})`,
           );
@@ -144,9 +180,9 @@ export const processAnimeEpisodeScrobble = async (
             );
           }
         } else if (!resolved?.isSkipped) {
-          // Fallback for Simkl: No AniList ID, try TVDB/TMDB (only for regular seasons)
+          // Fallback for Simkl: No AniDB or AniList ID, try TVDB/TMDB (only for regular seasons)
           console.log(
-            `No AniList mapping found for anime "${event.seriesName ?? event.name}" (S${event.seasonNumber}E${ep}). Falling back to standard non-anime pipeline for Simkl.`,
+            `No AniDB or AniList mapping found for anime "${event.seriesName ?? event.name}" (S${event.seasonNumber}E${ep}). Falling back to standard non-anime pipeline for Simkl.`,
           );
           await enqueueStandardEpisode(event, simklToken, ep, options);
         }
@@ -198,24 +234,28 @@ export const processAnimeMovieScrobble = async (
     imdbId: event.providerIds.imdb,
     tvdbId: event.providerIds.tvdb,
     anilistId: event.providerIds.anilist,
+    anidbId: event.providerIds.anidb,
     jellyfinSeriesId: event.itemId,
   });
 
   const hasAniList = Boolean(resolved?.anilist?.mediaId);
+  const hasAnidb = Boolean(resolved?.anidb?.animeId);
+  const missingAniList = !hasAniList && !resolved?.skipAniList && !resolved?.isSkipped;
+  const missingAnidb = !hasAnidb && !resolved?.skipAnidb && !resolved?.isSkipped;
 
-  if (!hasAniList) {
-    handleMissingAnimeMovieMapping(event, event.providerIds.tvdb, hasAniList, resolved);
+  if (missingAniList || missingAnidb) {
+    handleMissingAnimeMovieMapping(event, event.providerIds.tvdb, hasAniList, resolved, hasAnidb);
   }
 
-  // 1. Simkl scrobbling
+  // 1. Simkl scrobbling (Prefer AniDB -> fallback to AniList -> fallback to standard movie)
   if (simklToken) {
     if (isPrivate) {
       logger.info(
         `[Simkl] Skipping anime movie "${event.name}" - Item belongs to private anime library "${libraryName}".`,
       );
-    } else if (resolved?.anilist?.mediaId) {
+    } else if (hasAnidb && !resolved?.skipAnidb && !resolved?.isSkipped) {
       logger.info(
-        `Mapped anime movie "${event.name}" -> AniList ${resolved.anilist.mediaId} (${resolved.source})`,
+        `Mapped anime movie "${event.name}" -> AniDB ${resolved!.anidb!.animeId} (${resolved!.source})`,
       );
       try {
         await enqueueScrobble(
@@ -223,7 +263,7 @@ export const processAnimeMovieScrobble = async (
           simklToken,
           {
             kind: 'anime_movie',
-            anilistId: resolved.anilist.mediaId,
+            anidbId: resolved!.anidb!.animeId,
             name: event.name,
             tmdbId: event.providerIds.tmdb,
             tvdbId: event.providerIds.tvdb,
@@ -236,9 +276,32 @@ export const processAnimeMovieScrobble = async (
           err,
         );
       }
-    } else {
+    } else if (hasAniList && !resolved?.skipAniList && !resolved?.isSkipped) {
       logger.info(
-        `No AniList mapping found for anime movie "${event.name}". Falling back to standard movie pipeline with TMDB/IMDb/TVDB IDs for Simkl.`,
+        `Mapped anime movie "${event.name}" -> AniList ${resolved!.anilist!.mediaId} (${resolved!.source})`,
+      );
+      try {
+        await enqueueScrobble(
+          event.username,
+          simklToken,
+          {
+            kind: 'anime_movie',
+            anilistId: resolved!.anilist!.mediaId,
+            name: event.name,
+            tmdbId: event.providerIds.tmdb,
+            tvdbId: event.providerIds.tvdb,
+          },
+          options,
+        );
+      } catch (err) {
+        logger.error(
+          `[Simkl] Failed to enqueue scrobble for anime movie "${event.name}":`,
+          err,
+        );
+      }
+    } else if (!resolved?.isSkipped) {
+      logger.info(
+        `No AniDB or AniList mapping found for anime movie "${event.name}". Falling back to standard movie pipeline with TMDB/IMDb/TVDB IDs for Simkl.`,
       );
       try {
         await enqueueStandardMovie(event, simklToken, options);
@@ -249,7 +312,7 @@ export const processAnimeMovieScrobble = async (
   }
 
   // 2. AniList scrobbling
-  if (anilistToken) {
+  if (anilistToken && !resolved?.skipAniList && !resolved?.isSkipped) {
     if (resolved?.anilist) {
       try {
         await enqueueAniListScrobble(
