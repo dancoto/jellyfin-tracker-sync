@@ -411,7 +411,15 @@ export const syncJellyfinSeries = (
             const found = (sData.Items || []).find((it) => {
               const p = it.ProviderIds || {};
               const t = p.Tvdb || p.TVDB;
-              return String(t) === String(tvdbId);
+              if (t && String(t) === String(tvdbId)) return true;
+              if (tvdbId.startsWith('tmdb-')) {
+                const tm = p.Tmdb || p.TMDB;
+                return Boolean(tm && String(tm) === tvdbId.slice('tmdb-'.length));
+              }
+              if (tvdbId.startsWith('jf-')) {
+                return Boolean(it.Id && String(it.Id) === tvdbId.slice('jf-'.length));
+              }
+              return false;
             });
             if (found) {
               if (!found.Type) found.Type = itemType;

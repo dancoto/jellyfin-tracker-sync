@@ -41,12 +41,10 @@
           </p>
         } @else if (store.currentFilter() === 'unmapped') {
           <p>🌸 No series are currently missing AniList mappings!</p>
-        } @else if (store.currentFilter() === 'missing-anidb') {
-          <p>📦 No series are currently missing AniDB mappings!</p>
         } @else if (store.currentFilter() === 'overrides') {
           <p>⚡ No series currently have custom overrides.</p>
         } @else if (store.currentFilter() === 'skipped') {
-          <p>No series currently have skipped episodes.</p>
+          <p>🌸 No series currently have skipped AniList episodes.</p>
         } @else if (store.currentFilter() === 'mapped') {
           <p>No series are completely mapped yet.</p>
         } @else if (store.currentFilter() === 'missing-tmdb') {

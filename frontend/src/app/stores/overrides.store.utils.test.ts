@@ -7,7 +7,6 @@ import {
   calculateFilterCounts,
   calculateStatsSummary,
   clearEpisodeOverride,
-  countMissingAnidbInShow,
   countMissingInShow,
   countOverriddenInShow,
   countSkippedInShow,
@@ -15,18 +14,13 @@ import {
   getOfficialEp,
   getOverrideEp,
   hasShowTmdbId,
-  isEpisodeMissingAniDB,
   isEpisodeMissingAniList,
   isEpisodeOnDisk,
   isEpisodeOverridden,
-  isEpisodeOverriddenAniDB,
   isEpisodeSkipped,
-  isEpisodeSkippedAniDB,
-  isEpMissingAniDB,
   isEpMissingAniList,
   isEpOverridden,
   isEpSkipped,
-  isEpSkippedAniDB,
   paginateShows,
   removeSeriesFromCatalog,
   resolveFilterSort,
@@ -41,8 +35,8 @@ describe('OverridesStore Utils', () => {
   const sampleOfficial: OfficialMappingsMap = {
     '12345': {
       '1': {
-        '1': { anilistId: 99901, anilistEpisode: 1, anidbId: 88801, anidbEpisode: 1 },
-        '2': { anilistId: 99901, anilistEpisode: 2, anidbId: 88801, anidbEpisode: 2 },
+        '1': { anilistId: 99901, anilistEpisode: 1 },
+        '2': { anilistId: 99901, anilistEpisode: 2 },
       },
     },
   };
@@ -83,7 +77,7 @@ describe('OverridesStore Utils', () => {
         '1': {
           episodes: {
             '2': { anilistId: 99999, anilistEpisode: 10 }, // overridden
-            '3': { skipAniList: true, skipAnidb: true }, // skipped
+            '3': { skipAniList: true }, // skipped
           },
         },
       },
@@ -143,12 +137,7 @@ describe('OverridesStore Utils', () => {
 
   describe('Lookup & Evaluation Functions', () => {
     it('getOfficialEp and getOverrideEp return corresponding entries', () => {
-      expect(getOfficialEp(sampleOfficial, '12345', '1', '1')).toEqual({
-        anilistId: 99901,
-        anilistEpisode: 1,
-        anidbId: 88801,
-        anidbEpisode: 1,
-      });
+      expect(getOfficialEp(sampleOfficial, '12345', '1', '1')).toEqual({ anilistId: 99901, anilistEpisode: 1 });
       expect(getOfficialEp(sampleOfficial, '12345', '1', '99')).toBeNull();
 
       expect(getOverrideEp(sampleOverrides, '12345', '1', '2')).toEqual({ anilistId: 99999, anilistEpisode: 10 });
@@ -417,12 +406,7 @@ describe('OverridesStore Utils', () => {
         '1',
         '1'
       );
-      expect(official).toEqual({
-        anilistId: 99901,
-        anilistEpisode: 1,
-        anidbId: 88801,
-        anidbEpisode: 1,
-      });
+      expect(official).toEqual({ anilistId: 99901, anilistEpisode: 1 });
       expect(updated['12345'].seasons?.['1']?.episodes?.['1']?.anilistId).toBe(99901);
       expect(updated['12345'].seasons?.['1']?.episodes?.['1']?.anilistEpisode).toBe(1);
     });
@@ -541,81 +525,6 @@ describe('OverridesStore Utils', () => {
       const revertedAdded = revertShowOverride(addedShowOverrides, sampleOverrides, '99999');
       // Should be removed completely since 99999 was not in sampleOverrides
       expect(revertedAdded['99999']).toBeUndefined();
-    });
-
-    it('supports AniDB predicates, stats, filters, sorting, and per-provider mutations independently of AniList', () => {
-      expect(isEpisodeSkippedAniDB({ skipAnidb: true })).toBe(true);
-      expect(isEpisodeSkippedAniDB({ skipAniList: true })).toBe(false);
-      expect(isEpisodeMissingAniDB(undefined, { anilistId: 100, anilistEpisode: 1 })).toBe(true);
-      expect(isEpisodeMissingAniDB(undefined, { anidbId: 500, anidbEpisode: 1 })).toBe(false);
-      expect(isEpisodeMissingAniDB({ anidbId: null }, { anidbId: 500, anidbEpisode: 1 })).toBe(true);
-      expect(isEpisodeOverriddenAniDB({ anidbId: 501, anidbEpisode: 1 }, { anidbId: 500, anidbEpisode: 1 })).toBe(true);
-      expect(isEpisodeOverriddenAniDB({ anidbId: 500, anidbEpisode: 1 }, { anidbId: 500, anidbEpisode: 1 })).toBe(false);
-
-      expect(isEpSkippedAniDB(sampleOverrides, '12345', '1', '3')).toBe(true);
-      expect(isEpMissingAniDB(sampleOverrides, sampleOfficial, '12345', '1', '1')).toBe(false);
-      expect(isEpMissingAniDB(sampleOverrides, sampleOfficial, '67890', '1', '1')).toBe(true);
-      expect(countMissingAnidbInShow(sampleOverrides, sampleOfficial, '67890', sampleCatalog['67890'])).toBe(1);
-
-      const stats = calculateStatsSummary(sampleCatalog, sampleOverrides, sampleOfficial);
-      expect(stats.unmappedAnidbEpisodes).toBe(1);
-      expect(stats.mappedAnidbEpisodes).toBe(2);
-      expect(stats.skippedAnidbEpisodes).toBe(1);
-
-      const counts = calculateFilterCounts(sampleCatalog, sampleOverrides, sampleOfficial);
-      expect(counts.missingAnidb).toBe(1);
-
-      const filteredMissingAnidb = filterAndSortShows(
-        sampleCatalog,
-        sampleOverrides,
-        sampleOfficial,
-        '',
-        'missing-anidb',
-        'missing-anidb-desc'
-      );
-      expect(filteredMissingAnidb).toHaveLength(1);
-      expect(filteredMissingAnidb[0][0]).toBe('67890');
-      expect(resolveFilterSort('missing-anidb', 'title-asc')).toBe('missing-anidb-desc');
-
-      // Update anidbId without disturbing anilistId
-      const withAnidb = applyEpisodeUpdate(
-        sampleOverrides,
-        sampleCatalog,
-        '12345',
-        '1',
-        '2',
-        'anidbId',
-        '44444'
-      );
-      expect(withAnidb['12345'].seasons?.['1']?.episodes?.['2']?.anidbId).toBe(44444);
-      expect(withAnidb['12345'].seasons?.['1']?.episodes?.['2']?.anilistId).toBe(99999);
-
-      // Clear ONLY anidb preserves anilistId
-      const clearedAnidb = clearEpisodeOverride(withAnidb, '12345', '1', '2', 'anidb');
-      expect(clearedAnidb['12345'].seasons?.['1']?.episodes?.['2']?.anidbId).toBeUndefined();
-      expect(clearedAnidb['12345'].seasons?.['1']?.episodes?.['2']?.anilistId).toBe(99999);
-
-      // Batch apply AniDB ID across season
-      const batchAnidb = applyBatchSeasonOverride({}, sampleCatalog, '12345', '1', 7777, 'anidb');
-      expect(batchAnidb['12345'].seasons?.['1']?.episodes?.['1']?.anidbId).toBe(7777);
-      expect(batchAnidb['12345'].seasons?.['1']?.episodes?.['3']?.anidbId).toBe(7777);
-
-      // Toggle skipAnidb independently
-      const skipAdb = toggleSkipEpisodeOverride({}, sampleCatalog, '67890', '1', '1', 'anidb');
-      expect(skipAdb['67890'].seasons?.['1']?.episodes?.['1']?.skipAnidb).toBe(true);
-      expect(skipAdb['67890'].seasons?.['1']?.episodes?.['1']?.skipAniList).toBeUndefined();
-
-      // Skip unmapped AniDB across season
-      const { overrides: skippedSeason, changedCount } = skipUnmappedSeasonOverride(
-        {},
-        sampleCatalog,
-        sampleOfficial,
-        '12345',
-        '1',
-        'anidb'
-      );
-      expect(changedCount).toBe(1);
-      expect(skippedSeason['12345'].seasons?.['1']?.episodes?.['3']?.skipAnidb).toBe(true);
     });
   });
 });

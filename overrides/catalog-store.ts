@@ -94,28 +94,27 @@ export const pruneSparseOverrides = (overrides: RawTvdbOverrides): RawTvdbOverri
       const prunedEpisodes: Record<string, RawEpisodeOverride> = {};
 
       for (const [eKey, ep] of Object.entries(season.episodes || {})) {
-        if (
-          ep.anilistId !== undefined ||
-          ep.skipAniList ||
-          ep.anidbId !== undefined ||
-          ep.skipAnidb ||
-          ep.skip
-        ) {
-          prunedEpisodes[eKey] = ep;
+        if (ep.anilistId !== undefined || ep.skipAniList) {
+          const cleanedEp: RawEpisodeOverride = { ...ep };
+          delete (cleanedEp as Record<string, unknown>).anidbId;
+          delete (cleanedEp as Record<string, unknown>).anidbEpisode;
+          delete (cleanedEp as Record<string, unknown>).skipAnidb;
+          prunedEpisodes[eKey] = cleanedEp;
         }
       }
 
       if (
         Object.keys(prunedEpisodes).length > 0 ||
         season.anilistId !== undefined ||
-        season.anilistEpisodeOffset !== undefined ||
-        season.anidbId !== undefined ||
-        season.anidbEpisodeOffset !== undefined
+        season.anilistEpisodeOffset !== undefined
       ) {
-        prunedSeasons[sKey] = {
+        const cleanedSeason: RawSeasonOverride = {
           ...season,
           episodes: prunedEpisodes,
         };
+        delete (cleanedSeason as Record<string, unknown>).anidbId;
+        delete (cleanedSeason as Record<string, unknown>).anidbEpisodeOffset;
+        prunedSeasons[sKey] = cleanedSeason;
       }
     }
 

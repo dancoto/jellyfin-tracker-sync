@@ -194,76 +194,56 @@ export class AnimeResolver {
           source: 'overrides',
           isSkipped: true,
           skipAniList: true,
-          skipAnidb: true,
         };
       }
 
-      const needsOfficialAniList =
-        !tvdbOverride.skipAniList &&
-        tvdbOverride.anilistId === undefined &&
-        !tvdbOverride.isExplicitNull;
-      const needsOfficialAnidb =
-        !tvdbOverride.skipAnidb &&
-        tvdbOverride.anidbId === undefined &&
-        !tvdbOverride.isExplicitAnidbNull;
+      if (tvdbOverride.anilistId !== undefined) {
+        return {
+          episodeNumber: tvdbOverride.anilistEpisode ?? episodeNumber,
+          isSpecial: tvdbOverride.isSpecial ?? seasonNumber === 0,
+          kind: (tvdbOverride.isSpecial ?? seasonNumber === 0) ? 'special' : 'regular',
+          source: 'overrides',
+          anilist: {
+            mediaId: tvdbOverride.anilistId,
+            episodeNumber: tvdbOverride.anilistEpisode ?? episodeNumber,
+          },
+          skipAniList: false,
+        };
+      }
 
-      const official =
-        needsOfficialAniList || needsOfficialAnidb
-          ? this.resolveOfficialEpisode(series, seasonNumber, episodeNumber)
-          : null;
+      if (tvdbOverride.skipAniList) {
+        return {
+          episodeNumber,
+          isSpecial: seasonNumber === 0,
+          kind: seasonNumber === 0 ? 'special' : 'regular',
+          source: 'overrides',
+          skipAniList: true,
+        };
+      }
 
-      // If override has no explicit settings for either provider and official exists, return official directly
-      if (needsOfficialAniList && needsOfficialAnidb && official) {
+      if (tvdbOverride.isExplicitNull) {
+        return {
+          episodeNumber: tvdbOverride.anilistEpisode ?? episodeNumber,
+          isSpecial: tvdbOverride.isSpecial ?? seasonNumber === 0,
+          kind: (tvdbOverride.isSpecial ?? seasonNumber === 0) ? 'special' : 'regular',
+          source: 'overrides',
+          skipAniList: false,
+        };
+      }
+
+      // If anilistId is undefined in override, check official mapping first
+      const official = this.resolveOfficialEpisode(series, seasonNumber, episodeNumber);
+      if (official) {
         return official;
       }
 
-      const anilist = tvdbOverride.skipAniList
-        ? undefined
-        : tvdbOverride.anilistId !== undefined
-          ? {
-              mediaId: tvdbOverride.anilistId,
-              episodeNumber: tvdbOverride.anilistEpisode ?? episodeNumber,
-            }
-          : tvdbOverride.isExplicitNull
-            ? undefined
-            : official?.anilist;
-
-      const anidb = tvdbOverride.skipAnidb
-        ? undefined
-        : tvdbOverride.anidbId !== undefined
-          ? {
-              animeId: tvdbOverride.anidbId,
-              episodeNumber: tvdbOverride.anidbEpisode ?? episodeNumber,
-            }
-          : tvdbOverride.isExplicitAnidbNull
-            ? undefined
-            : official?.anidb;
-
-      const resolvedIsSpecial = tvdbOverride.isSpecial ?? official?.isSpecial ?? seasonNumber === 0;
-      const resolvedKind: EpisodeKind =
-        official?.kind ?? (resolvedIsSpecial ? 'special' : 'regular');
-
-      const result: AnimeEpisodeResult = {
-        episodeNumber:
-          anidb?.episodeNumber ??
-          anilist?.episodeNumber ??
-          official?.episodeNumber ??
-          tvdbOverride.anidbEpisode ??
-          tvdbOverride.anilistEpisode ??
-          episodeNumber,
-        isSpecial: resolvedIsSpecial,
-        kind: resolvedKind,
+      return {
+        episodeNumber: tvdbOverride.anilistEpisode ?? episodeNumber,
+        isSpecial: tvdbOverride.isSpecial ?? seasonNumber === 0,
+        kind: (tvdbOverride.isSpecial ?? seasonNumber === 0) ? 'special' : 'regular',
         source: 'overrides',
-        skipAniList: Boolean(tvdbOverride.skipAniList),
-        skipAnidb: Boolean(tvdbOverride.skipAnidb),
+        skipAniList: false,
       };
-      if (anilist) {
-        result.anilist = anilist;
-      }
-      if (anidb) {
-        result.anidb = anidb;
-      }
-      return result;
     }
 
     return this.resolveOfficialEpisode(series, seasonNumber, episodeNumber);
@@ -304,15 +284,17 @@ export class AnimeResolver {
     }
 
     if (candidate) {
-      return this.attachTrackerMappings(
+      return this.attachAniListMapping(
         candidate,
-        series,
+        series.anilistId,
+        series.tvdbId,
+        series.tmdbId,
         seasonNumber,
         episodeNumber,
       );
     }
 
-    // Direct TVDB/TMDB -> AniList mapping from AniBridge index if no AniDB spans matched
+    // Direct TVDB / TMDB -> AniList mapping from AniBridge index if no spans matched
     if (this.aniBridge) {
       const anilistMatch =
         (series.tvdbId
@@ -321,23 +303,14 @@ export class AnimeResolver {
         (series.tmdbId
           ? this.aniBridge.resolveAniListFromTmdb(series.tmdbId, seasonNumber, episodeNumber)
           : null);
-      const directAnidbId = series.anidbId ? parseInt(series.anidbId, 10) : NaN;
-      const hasDirectAnidb = Number.isInteger(directAnidbId) && directAnidbId > 0;
-
-      if (anilistMatch || hasDirectAnidb) {
-        const result: AnimeEpisodeResult = {
+      if (anilistMatch) {
+        return {
           episodeNumber,
           isSpecial: seasonNumber === 0,
           kind: seasonNumber === 0 ? 'special' : 'regular',
           source: 'anibridge',
+          anilist: anilistMatch,
         };
-        if (anilistMatch) {
-          result.anilist = anilistMatch;
-        }
-        if (hasDirectAnidb) {
-          result.anidb = { animeId: directAnidbId, episodeNumber };
-        }
-        return result;
       }
     }
 
@@ -365,67 +338,33 @@ export class AnimeResolver {
             source: 'overrides',
             isSkipped: true,
             skipAniList: true,
-            skipAnidb: true,
           };
         }
-
-        const needsOfficialAniList =
-          !tvdbOverride.skipAniList &&
-          tvdbOverride.anilistId === undefined &&
-          !tvdbOverride.isExplicitNull;
-        const needsOfficialAnidb =
-          !tvdbOverride.skipAnidb &&
-          tvdbOverride.anidbId === undefined &&
-          !tvdbOverride.isExplicitAnidbNull;
-
-        const official =
-          needsOfficialAniList || needsOfficialAnidb
-            ? this.resolveOfficialMovie(movie)
-            : null;
-
-        if (needsOfficialAniList && needsOfficialAnidb && official) {
-          return official;
+        if (tvdbOverride.skipAniList) {
+          return {
+            episodeNumber: 1,
+            source: 'overrides',
+            skipAniList: true,
+          };
         }
-
-        const anilist = tvdbOverride.skipAniList
-          ? undefined
-          : tvdbOverride.anilistId !== undefined
-            ? {
-                mediaId: tvdbOverride.anilistId,
-                episodeNumber: tvdbOverride.anilistEpisode ?? 1,
-              }
-            : tvdbOverride.isExplicitNull
-              ? undefined
-              : official?.anilist;
-
-        const anidb = tvdbOverride.skipAnidb
-          ? undefined
-          : tvdbOverride.anidbId !== undefined
-            ? {
-                animeId: tvdbOverride.anidbId,
-                episodeNumber: tvdbOverride.anidbEpisode ?? 1,
-              }
-            : tvdbOverride.isExplicitAnidbNull
-              ? undefined
-              : official?.anidb;
-
-        const result: AnimeMovieResult = {
-          episodeNumber:
-            anidb?.episodeNumber ??
-            anilist?.episodeNumber ??
-            official?.episodeNumber ??
-            1,
-          source: 'overrides',
-          skipAniList: Boolean(tvdbOverride.skipAniList),
-          skipAnidb: Boolean(tvdbOverride.skipAnidb),
-        };
-        if (anilist) {
-          result.anilist = anilist;
+        if (tvdbOverride.anilistId !== undefined) {
+          return {
+            episodeNumber: tvdbOverride.anilistEpisode ?? 1,
+            source: 'overrides',
+            anilist: {
+              mediaId: tvdbOverride.anilistId,
+              episodeNumber: tvdbOverride.anilistEpisode ?? 1,
+            },
+            skipAniList: false,
+          };
         }
-        if (anidb) {
-          result.anidb = anidb;
+        if (tvdbOverride.isExplicitNull) {
+          return {
+            episodeNumber: tvdbOverride.anilistEpisode ?? 1,
+            source: 'overrides',
+            skipAniList: false,
+          };
         }
-        return result;
       }
     }
 
@@ -438,7 +377,7 @@ export class AnimeResolver {
           episodeNumber: match.episodeNumber,
           source: 'overrides',
         };
-        return this.attachTrackerMovieMappings(candidate, movie);
+        return this.attachAniListMovieMapping(candidate, movie);
       }
     }
 
@@ -478,42 +417,39 @@ export class AnimeResolver {
     }
 
     if (candidate) {
-      return this.attachTrackerMovieMappings(candidate, movie);
+      return this.attachAniListMovieMapping(candidate, movie);
     }
 
-    // Fallback: If direct AniList movie mapping or direct AniDB ID is known
-    const anilistMatch = this.aniBridge
-      ? this.aniBridge.resolveAniListMovie(movie.tmdbId, movie.imdbId, movie.tvdbId)
-      : null;
-    const directAnidbId = movie.anidbId ? parseInt(movie.anidbId, 10) : NaN;
-    const hasDirectAnidb = Number.isInteger(directAnidbId) && directAnidbId > 0;
-
-    if (anilistMatch || hasDirectAnidb) {
-      const result: AnimeMovieResult = {
-        episodeNumber: anilistMatch?.episodeNumber ?? 1,
-        source: 'anibridge',
-      };
+    // Fallback: If direct AniList movie mapping is known
+    if (this.aniBridge) {
+      const anilistMatch = this.aniBridge.resolveAniListMovie(
+        movie.tmdbId,
+        movie.imdbId,
+        movie.tvdbId,
+      );
       if (anilistMatch) {
-        result.anilist = anilistMatch;
+        return {
+          episodeNumber: anilistMatch.episodeNumber,
+          source: 'anibridge',
+          anilist: anilistMatch,
+        };
       }
-      if (hasDirectAnidb) {
-        result.anidb = { animeId: directAnidbId, episodeNumber: 1 };
-      }
-      return result;
     }
 
     return null;
   }
 
-  private attachTrackerMappings(
+  private attachAniListMapping(
     candidate: InternalEpisodeCandidate,
-    series: SeriesLookupQuery,
+    anilistId?: string,
+    tvdbId?: string,
+    tmdbId?: string,
     seasonNumber?: number,
     episodeNumber?: number,
   ): AnimeEpisodeResult {
     let anilistMatch: { mediaId: number; episodeNumber: number } | null = null;
-    if (series.anilistId) {
-      const parsed = parseInt(series.anilistId, 10);
+    if (anilistId) {
+      const parsed = parseInt(anilistId, 10);
       if (Number.isInteger(parsed)) {
         anilistMatch = { mediaId: parsed, episodeNumber: candidate.episodeNumber };
       }
@@ -532,41 +468,20 @@ export class AnimeResolver {
       seasonNumber !== undefined &&
       episodeNumber !== undefined
     ) {
-      if (series.tvdbId) {
-        anilistMatch = this.aniBridge.resolveAniListFromTvdb(
-          series.tvdbId,
-          seasonNumber,
-          episodeNumber,
-        );
+      if (tvdbId) {
+        anilistMatch = this.aniBridge.resolveAniListFromTvdb(tvdbId, seasonNumber, episodeNumber);
       }
-      if (!anilistMatch && series.tmdbId) {
-        anilistMatch = this.aniBridge.resolveAniListFromTmdb(
-          series.tmdbId,
-          seasonNumber,
-          episodeNumber,
-        );
+      if (!anilistMatch && tmdbId) {
+        anilistMatch = this.aniBridge.resolveAniListFromTmdb(tmdbId, seasonNumber, episodeNumber);
       }
     }
-    // Fallback to internal AniDB entry -> AniList mapping
+    // Fallback to internal entry -> AniList mapping
     if (!anilistMatch && this.aniBridge && candidate.internalAnimeId) {
       anilistMatch = this.aniBridge.resolveAniList(
         candidate.internalAnimeId,
         candidate.kind,
         candidate.episodeNumber,
       );
-    }
-
-    // Attach AniDB mapping from direct provider ID or candidate's internal AniDB ID
-    let anidbMatch: { animeId: number; episodeNumber: number } | null = null;
-    const rawAnidbId = series.anidbId ?? candidate.internalAnimeId;
-    if (rawAnidbId) {
-      const parsedAnidb = parseInt(String(rawAnidbId).trim(), 10);
-      if (Number.isInteger(parsedAnidb) && parsedAnidb > 0) {
-        anidbMatch = {
-          animeId: parsedAnidb,
-          episodeNumber: candidate.episodeNumber,
-        };
-      }
     }
 
     const result: AnimeEpisodeResult = {
@@ -578,13 +493,10 @@ export class AnimeResolver {
     if (anilistMatch) {
       result.anilist = anilistMatch;
     }
-    if (anidbMatch) {
-      result.anidb = anidbMatch;
-    }
     return result;
   }
 
-  private attachTrackerMovieMappings(
+  private attachAniListMovieMapping(
     candidate: InternalMovieCandidate,
     movie: MovieLookupQuery,
   ): AnimeMovieResult {
@@ -605,27 +517,12 @@ export class AnimeResolver {
       anilistMatch = this.aniBridge.resolveAniList(candidate.internalAnimeId, 'regular', 1);
     }
 
-    let anidbMatch: { animeId: number; episodeNumber: number } | null = null;
-    const rawAnidbId = movie.anidbId ?? candidate.internalAnimeId;
-    if (rawAnidbId) {
-      const parsedAnidb = parseInt(String(rawAnidbId).trim(), 10);
-      if (Number.isInteger(parsedAnidb) && parsedAnidb > 0) {
-        anidbMatch = {
-          animeId: parsedAnidb,
-          episodeNumber: candidate.episodeNumber,
-        };
-      }
-    }
-
     const result: AnimeMovieResult = {
       episodeNumber: candidate.episodeNumber,
       source: candidate.source,
     };
     if (anilistMatch) {
       result.anilist = anilistMatch;
-    }
-    if (anidbMatch) {
-      result.anidb = anidbMatch;
     }
     return result;
   }

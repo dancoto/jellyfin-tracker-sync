@@ -16,62 +16,14 @@ import {
 import { retireRedundantOverrides } from './retire';
 
 export interface OfficialEpisodeInfo {
-  anilistId?: number;
-  anilistEpisode?: number;
-  anidbId?: number;
-  anidbEpisode?: number;
+  anilistId: number;
+  anilistEpisode: number;
 }
 
 export type OfficialMappingsMap = Record<
   string,
   Record<string, Record<string, OfficialEpisodeInfo | null>>
 >;
-
-const resolveOfficialEpisodeInfo = (
-  tvdbId: string,
-  tmdbId: string | undefined,
-  seasonNum: number,
-  epNum: number,
-): OfficialEpisodeInfo | null => {
-  let resolved = defaultAnimeResolver.resolveOfficialEpisode(
-    { tvdbId, tmdbId },
-    seasonNum,
-    epNum,
-  );
-
-  // Fallback: If Season 0 Episode 1 (standalone movie) is missing AniList or AniDB, check official movie mapping
-  if ((!resolved?.anilist || !resolved?.anidb) && seasonNum === 0 && epNum === 1) {
-    const movieResolved = defaultAnimeResolver.resolveOfficialMovie({
-      tvdbId,
-      tmdbId,
-    });
-    if (movieResolved?.anilist || movieResolved?.anidb) {
-      resolved = {
-        episodeNumber: resolved?.episodeNumber ?? movieResolved.episodeNumber,
-        isSpecial: resolved?.isSpecial ?? false,
-        kind: resolved?.kind ?? 'regular',
-        source: resolved?.source ?? movieResolved.source,
-        anilist: resolved?.anilist ?? movieResolved.anilist,
-        anidb: resolved?.anidb ?? movieResolved.anidb,
-      };
-    }
-  }
-
-  if (!resolved?.anilist && !resolved?.anidb) {
-    return null;
-  }
-
-  const info: OfficialEpisodeInfo = {};
-  if (resolved.anilist) {
-    info.anilistId = resolved.anilist.mediaId;
-    info.anilistEpisode = resolved.anilist.episodeNumber;
-  }
-  if (resolved.anidb) {
-    info.anidbId = resolved.anidb.animeId;
-    info.anidbEpisode = resolved.anidb.episodeNumber;
-  }
-  return info;
-};
 
 export const handleGetOverrides = async (): Promise<Response> => {
   if (!defaultAnimeResolver.isInitialized()) {
@@ -125,21 +77,48 @@ export const handleGetOverrides = async (): Promise<Response> => {
     }
   }
 
-  // Pre-compute official AniList & AniDB mappings for all episodes in the catalog
+  // Pre-compute official AniList mappings for all episodes in the catalog
   const official: OfficialMappingsMap = {};
   for (const [tvdbId, show] of Object.entries(catalogShows)) {
+    const effectiveTmdbId =
+      show.tmdbId || (tvdbId.startsWith('tmdb-') ? tvdbId.slice('tmdb-'.length) : undefined);
     official[tvdbId] = {};
     for (const [seasonNumStr, season] of Object.entries(show.seasons || {})) {
       const seasonNum = parseInt(seasonNumStr, 10);
       official[tvdbId][seasonNumStr] = {};
       for (const [epNumStr] of Object.entries(season.episodes || {})) {
         const epNum = parseInt(epNumStr, 10);
-        official[tvdbId][seasonNumStr][epNumStr] = resolveOfficialEpisodeInfo(
-          tvdbId,
-          show.tmdbId,
+        let resolved = defaultAnimeResolver.resolveOfficialEpisode(
+          { tvdbId, tmdbId: effectiveTmdbId },
           seasonNum,
           epNum,
         );
+
+        // Fallback: If Season 0 Episode 1 (standalone movie) is not a TV special, check official movie mapping
+        if (!resolved?.anilist && seasonNum === 0 && epNum === 1) {
+          const movieResolved = defaultAnimeResolver.resolveOfficialMovie({
+            tvdbId,
+            tmdbId: effectiveTmdbId,
+          });
+          if (movieResolved?.anilist) {
+            resolved = {
+              episodeNumber: movieResolved.episodeNumber,
+              isSpecial: false,
+              kind: 'regular',
+              source: movieResolved.source,
+              anilist: movieResolved.anilist,
+            };
+          }
+        }
+
+        if (resolved?.anilist) {
+          official[tvdbId][seasonNumStr][epNumStr] = {
+            anilistId: resolved.anilist.mediaId,
+            anilistEpisode: resolved.anilist.episodeNumber,
+          };
+        } else {
+          official[tvdbId][seasonNumStr][epNumStr] = null;
+        }
       }
     }
   }
@@ -304,21 +283,48 @@ export const handleSyncSeries = async (req: Request): Promise<Response> => {
 
     const officialForShow: Record<
       string,
-      Record<string, OfficialEpisodeInfo | null>
+      Record<string, { anilistId: number; anilistEpisode: number } | null>
     > = {};
 
     if (summary.show) {
+      const effectiveTmdbId =
+        summary.show.tmdbId ||
+        (summary.tvdbId.startsWith('tmdb-') ? summary.tvdbId.slice('tmdb-'.length) : undefined);
       for (const [seasonNumStr, season] of Object.entries(summary.show.seasons || {})) {
         const seasonNum = parseInt(seasonNumStr, 10);
         officialForShow[seasonNumStr] = {};
         for (const [epNumStr] of Object.entries(season.episodes || {})) {
           const epNum = parseInt(epNumStr, 10);
-          officialForShow[seasonNumStr][epNumStr] = resolveOfficialEpisodeInfo(
-            summary.tvdbId,
-            summary.show.tmdbId,
+          let resolved = defaultAnimeResolver.resolveOfficialEpisode(
+            { tvdbId: summary.tvdbId, tmdbId: effectiveTmdbId },
             seasonNum,
             epNum,
           );
+
+          if (!resolved?.anilist && seasonNum === 0 && epNum === 1) {
+            const movieResolved = defaultAnimeResolver.resolveOfficialMovie({
+              tvdbId: summary.tvdbId,
+              tmdbId: effectiveTmdbId,
+            });
+            if (movieResolved?.anilist) {
+              resolved = {
+                episodeNumber: movieResolved.episodeNumber,
+                isSpecial: false,
+                kind: 'regular',
+                source: movieResolved.source,
+                anilist: movieResolved.anilist,
+              };
+            }
+          }
+
+          if (resolved?.anilist) {
+            officialForShow[seasonNumStr][epNumStr] = {
+              anilistId: resolved.anilist.mediaId,
+              anilistEpisode: resolved.anilist.episodeNumber,
+            };
+          } else {
+            officialForShow[seasonNumStr][epNumStr] = null;
+          }
         }
       }
     }

@@ -366,7 +366,7 @@ export const OverridesStore = signalStore(
       payload: {
         seasonNum: string;
         epNum: string;
-        field: 'anilistId' | 'anilistEpisode' | 'anidbId' | 'anidbEpisode';
+        field: 'anilistId' | 'anilistEpisode';
         value: string;
       }
     ) => {
@@ -385,54 +385,38 @@ export const OverridesStore = signalStore(
 
     const useOfficialEpisode = (
       tvdbId: string,
-      payload: { seasonNum: string; epNum: string; provider?: 'anilist' | 'anidb' | 'all' }
+      payload: { seasonNum: string; epNum: string }
     ) => {
-      const provider = payload.provider ?? 'all';
       const { overrides, official } = applyOfficialEpisode(
         store.overridesData(),
         store.catalogData(),
         store.officialData(),
         tvdbId,
         payload.seasonNum,
-        payload.epNum,
-        provider
+        payload.epNum
       );
       if (!official) {
-        const label = provider === 'anidb' ? 'AniDB' : provider === 'anilist' ? 'AniList' : '';
-        showToast(
-          `No official${label ? ' ' + label : ''} mapping available for this episode`,
-          'error'
-        );
+        showToast('No official mapping available for this episode', 'error');
         return;
       }
       patchState(store, { overridesData: overrides });
       markDirty(tvdbId);
-      if (provider === 'anidb' && official.anidbId !== undefined) {
-        showToast(
-          `Applied official AniDB ${official.anidbId} (Ep ${official.anidbEpisode})`,
-          'success'
-        );
-      } else if (provider === 'anilist' && official.anilistId !== undefined) {
-        showToast(
-          `Applied official AniList ${official.anilistId} (Ep ${official.anilistEpisode})`,
-          'success'
-        );
-      } else {
-        showToast('Applied official mapping to episode', 'success');
-      }
+      showToast(
+        `Applied official AniList ${official.anilistId} (Ep ${official.anilistEpisode})`,
+        'success'
+      );
     };
 
     const toggleSkipEpisode = (
       tvdbId: string,
-      payload: { seasonNum: string; epNum: string; provider?: 'anilist' | 'anidb' }
+      payload: { seasonNum: string; epNum: string }
     ) => {
       const updatedOverrides = toggleSkipEpisodeOverride(
         store.overridesData(),
         store.catalogData(),
         tvdbId,
         payload.seasonNum,
-        payload.epNum,
-        payload.provider ?? 'anilist'
+        payload.epNum
       );
       patchState(store, { overridesData: updatedOverrides });
       markDirty(tvdbId);
@@ -440,65 +424,54 @@ export const OverridesStore = signalStore(
 
     const clearOverrideEpisode = (
       tvdbId: string,
-      payload: { seasonNum: string; epNum: string; provider?: 'anilist' | 'anidb' | 'all' }
+      payload: { seasonNum: string; epNum: string }
     ) => {
-      const provider = payload.provider ?? 'all';
       const updatedOverrides = clearEpisodeOverride(
         store.overridesData(),
         tvdbId,
         payload.seasonNum,
-        payload.epNum,
-        provider
+        payload.epNum
       );
       patchState(store, { overridesData: updatedOverrides });
       markDirty(tvdbId);
-      const label =
-        provider === 'anidb' ? 'AniDB override' : provider === 'anilist' ? 'AniList override' : 'Override';
-      showToast(`${label} cleared (reverted to official mapping)`, 'success');
+      showToast('Override cleared (reverted to official mapping)', 'success');
     };
 
     const applyBatchSeason = (
       tvdbId: string,
-      payload: { seasonNum: string; anilistId?: number; anidbId?: number; provider?: 'anilist' | 'anidb' }
+      payload: { seasonNum: string; anilistId: number }
     ) => {
-      const provider = payload.provider ?? (payload.anidbId !== undefined ? 'anidb' : 'anilist');
-      const id = provider === 'anidb' ? payload.anidbId : payload.anilistId;
-      if (id === undefined) return;
-
       const updatedOverrides = applyBatchSeasonOverride(
         store.overridesData(),
         store.catalogData(),
         tvdbId,
         payload.seasonNum,
-        id,
-        provider
+        payload.anilistId
       );
       patchState(store, { overridesData: updatedOverrides });
       markDirty(tvdbId);
-      const label = provider === 'anidb' ? 'AniDB' : 'AniList';
       showToast(
-        `Applied ${label} ID ${id} to Season ${payload.seasonNum}`,
+        `Applied AniList ID ${payload.anilistId} to Season ${payload.seasonNum}`,
         'success'
       );
     };
 
     const applyOfficialSeason = (
       tvdbId: string,
-      payload: { seasonNum: string; provider?: 'anilist' | 'anidb' | 'all' }
+      payload: { seasonNum: string }
     ) => {
       const { overrides, appliedCount } = applyOfficialSeasonOverride(
         store.overridesData(),
         store.catalogData(),
         store.officialData(),
         tvdbId,
-        payload.seasonNum,
-        payload.provider ?? 'all'
+        payload.seasonNum
       );
       if (appliedCount > 0) {
         patchState(store, { overridesData: overrides });
         markDirty(tvdbId);
         showToast(
-          `Applied official mappings to ${appliedCount} episode(s)`,
+          `Applied official AniList mappings to ${appliedCount} episode(s)`,
           'success'
         );
       } else {
@@ -508,28 +481,20 @@ export const OverridesStore = signalStore(
 
     const skipUnmappedSeason = (
       tvdbId: string,
-      payload: { seasonNum: string; provider?: 'anilist' | 'anidb' | 'all' }
+      payload: { seasonNum: string }
     ) => {
-      const provider = payload.provider ?? 'all';
       const { overrides, changedCount } = skipUnmappedSeasonOverride(
         store.overridesData(),
         store.catalogData(),
         store.officialData(),
         tvdbId,
-        payload.seasonNum,
-        provider
+        payload.seasonNum
       );
       if (changedCount > 0) {
         patchState(store, { overridesData: overrides });
         markDirty(tvdbId);
-        const label =
-          provider === 'anidb'
-            ? 'AniDB'
-            : provider === 'anilist'
-              ? 'AniList'
-              : 'AniList / AniDB';
         showToast(
-          `Marked ${changedCount} unmapped episode(s) as skipped for ${label}`,
+          `Marked ${changedCount} unmapped episode(s) as skipped for AniList`,
           'success'
         );
       } else {

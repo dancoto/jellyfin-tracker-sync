@@ -40,7 +40,6 @@ export class ControlsBarComponent {
   filterCounts = input<{
     all: number;
     unmapped: number;
-    missingAnidb: number;
     overrides: number;
     skipped: number;
     complete: number;

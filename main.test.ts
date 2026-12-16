@@ -105,14 +105,10 @@ describe('Main Webhook Handler', () => {
       if (url.includes('api.simkl.com/sync/history')) {
         const body = JSON.parse(options?.body || '{}');
         const isMovie = 'movies' in body;
-        const trackedId = isMovie
-          ? (body.movies?.[0]?.ids?.anidb ??
-            body.movies?.[0]?.ids?.anilist ??
-            body.movies?.[0]?.ids?.tmdb)
-          : (body.anime?.[0]?.ids?.anidb ??
-            body.anime?.[0]?.ids?.anilist ??
-            body.shows?.[0]?.ids?.tvdb);
-        const isNotFoundTest = String(trackedId) === '54321'; // 54321 simulates not_found
+        const anilistId = isMovie
+          ? (body.movies?.[0]?.ids?.anilist ?? body.movies?.[0]?.ids?.tmdb)
+          : (body.anime?.[0]?.ids?.anilist ?? body.shows?.[0]?.ids?.tvdb);
+        const isNotFoundTest = String(anilistId) === '54321'; // 54321 simulates not_found
 
         return Promise.resolve(
           new Response(
@@ -136,10 +132,10 @@ describe('Main Webhook Handler', () => {
                     ],
               },
               not_found: {
-                movies: isMovie && isNotFoundTest ? [trackedId] : [],
-                shows: !isMovie && isNotFoundTest ? [trackedId] : [],
-                anime: !isMovie && isNotFoundTest ? [trackedId] : [],
-                episodes: !isMovie && isNotFoundTest ? [trackedId] : [],
+                movies: isMovie && isNotFoundTest ? [anilistId] : [],
+                shows: !isMovie && isNotFoundTest ? [anilistId] : [],
+                anime: !isMovie && isNotFoundTest ? [anilistId] : [],
+                episodes: !isMovie && isNotFoundTest ? [anilistId] : [],
               },
             }),
           ),
@@ -252,7 +248,7 @@ describe('Main Webhook Handler', () => {
 
     expect(calls[0][0].toString()).toContain('api.simkl.com/sync/history');
     const simklBody = JSON.parse(calls[0][1].body);
-    expect(simklBody.anime[0].ids.anidb).toBe('9541');
+    expect(simklBody.anime[0].ids.anilist).toBe('16498');
     expect(simklBody.anime[0].episodes[0].number).toBe(1);
   });
 
@@ -463,7 +459,7 @@ describe('Main Webhook Handler', () => {
     expect(calls[1][0].toString()).toContain('series-jf-1');
     expect(calls[2][0].toString()).toContain('api.simkl.com/sync/history');
     const simklBody = JSON.parse(calls[2][1].body);
-    expect(simklBody.anime[0].ids.anidb).toBe('9541');
+    expect(simklBody.anime[0].ids.anilist).toBe('16498');
     expect(simklBody.anime[0].episodes[0].number).toBe(2);
   });
 
@@ -494,7 +490,7 @@ describe('Main Webhook Handler', () => {
     const appriseBody = JSON.parse(calls[1][1].body);
     expect(appriseBody).toEqual({
       title: 'Failed to update Simkl for anime movie',
-      body: 'Item: Not Found Anime Movie\nID: 54321\nLink: https://anidb.net/anime/54321',
+      body: 'Item: Not Found Anime Movie\nID: 54321\nLink: https://anilist.co/anime/54321',
       tag: 'mapping',
     });
   });
@@ -598,7 +594,7 @@ describe('Main Webhook Handler', () => {
 
     const simklBody = JSON.parse(calls[0][1].body);
     expect(simklBody.anime.length).toBe(1);
-    expect(simklBody.anime[0].ids.anidb).toBe('9541');
+    expect(simklBody.anime[0].ids.anilist).toBe('16498');
     expect(simklBody.anime[0].episodes.length).toBe(5);
     expect(simklBody.anime[0].episodes.map((e: any) => e.number)).toEqual([1, 2, 3, 4, 5]);
   });
@@ -663,7 +659,7 @@ describe('Main Webhook Handler', () => {
     expect(calls[0][0].toString()).toContain('api.simkl.com/sync/history');
     const simklBody = JSON.parse(calls[0][1].body);
     expect(simklBody.anime.length).toBe(1);
-    expect(simklBody.anime[0].ids.anidb).toBe('9541');
+    expect(simklBody.anime[0].ids.anilist).toBe('16498');
     expect(simklBody.anime[0].episodes.map((e: any) => e.number)).toEqual([1, 2]);
   });
 
@@ -742,11 +738,11 @@ describe('Main Webhook Handler', () => {
     expect(fetchMock).toHaveBeenCalled();
     const calls = fetchMock.mock.calls;
 
-    // Both Simkl (via AniDB) and AniList (via AniList ID) should be called
+    // Both Simkl and AniList should be called
     const simklCalls = calls.filter((c: any) => c[0].toString().includes('api.simkl.com'));
     expect(simklCalls.length).toBe(1);
     const simklBody = JSON.parse(simklCalls[0][1].body);
-    expect(simklBody.anime[0].ids.anidb).toBe('9541');
+    expect(simklBody.anime[0].ids.anilist).toBe('16498');
     expect(simklBody.anime[0].episodes[0].number).toBe(1);
 
     const anilistCalls = calls.filter((c: any) => c[0].toString().includes('graphql.anilist.co'));
@@ -850,9 +846,7 @@ describe('Main Webhook Handler', () => {
     );
     expect(simklCalls.length).toBe(1);
     const simklBody = JSON.parse(simklCalls[0][1].body);
-    // TVDB 77777 has AniDB 7777 mapping -> Simkl uses AniDB!
-    expect(simklBody.anime[0].ids.anidb).toBe('7777');
-    expect(simklBody.anime[0].episodes[0].number).toBe(1);
+    expect(simklBody.shows[0].ids.tvdb).toBe('77777');
 
     const anilistCalls = fetchMock.mock.calls.filter((c: any) =>
       c[0].toString().includes('graphql.anilist.co'),
@@ -983,13 +977,13 @@ describe('Main Webhook Handler', () => {
     );
     expect(anilistCalls.length).toBeGreaterThan(0);
 
-    // Simkl was successfully called with AniDB ID!
+    // Simkl was successfully called!
     const simklCalls = fetchMock.mock.calls.filter((c: any) =>
       c[0].toString().includes('api.simkl.com'),
     );
     expect(simklCalls.length).toBe(1);
     const simklBody = JSON.parse(simklCalls[0][1].body);
-    expect(simklBody.anime[0].ids.anidb).toBe('9541');
+    expect(simklBody.anime[0].ids.anilist).toBe('16498');
   });
 
   test('should fall back to standard TVDB episode scrobble for Simkl when anime has no AniList mapping, while AniList is skipped', async () => {
@@ -1316,7 +1310,6 @@ describe('Main Webhook Handler', () => {
               '1': {
                 name: 'Unmapped Anime Ep',
                 skipAniList: true,
-                skipAnidb: true,
               },
             },
           },
@@ -1378,7 +1371,6 @@ describe('Main Webhook Handler', () => {
               '1': {
                 name: 'Unmapped Special OVA',
                 skipAniList: true,
-                skipAnidb: true,
               },
             },
           },
@@ -1407,80 +1399,19 @@ describe('Main Webhook Handler', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test('should fall back to AniList for Simkl when AniDB is skipped via skipAnidb: true, without sending apprise', async () => {
+  test('should not send apprise alert or scrobble AniList for a movie with skipAniList: true (including jf- keyed overrides on PlaybackStart)', async () => {
     appConfig.simkl.users = { 'test-user': 'mock-simkl-user-token' };
     appConfig.anilist = { users: { 'test-user': 'mock-anilist-user-token' } };
 
     const tvdbOverrides = TvdbOverridesIndex.parse({
-      '267440': {
-        title: 'Attack on Titan',
+      'jf-movie-skip-1': {
+        title: 'Skipped Anime Movie',
         seasons: {
-          '1': {
+          '0': {
             episodes: {
               '1': {
-                name: 'To You, in 2000 Years',
-                skipAnidb: true,
-              },
-            },
-          },
-        },
-      },
-    });
-    defaultAnimeResolver.setTvdbOverrides(tvdbOverrides);
-
-    const payload: any = {
-      NotificationUsername: 'test-user',
-      ItemType: 'Episode',
-      Name: 'To You, in 2000 Years',
-      SeriesName: 'Attack on Titan',
-      LibraryName: 'Anime Shows',
-      SeasonNumber: 1,
-      EpisodeNumber: 1,
-      NotificationType: 'PlaybackStop',
-      RunTimeTicks: 1000,
-      PlaybackPositionTicks: 900,
-      Series_Provider_tvdb: '267440',
-    };
-
-    await handleWebhook(payload, { debounceMs: 50 });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-
-    // Simkl falls back to AniList since AniDB is skipped
-    const simklCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('api.simkl.com'),
-    );
-    expect(simklCalls.length).toBe(1);
-    const simklBody = JSON.parse(simklCalls[0][1].body);
-    expect(simklBody.anime[0].ids.anilist).toBe('16498');
-    expect(simklBody.anime[0].ids.anidb).toBeUndefined();
-
-    // AniList still scrobbles normally
-    const anilistCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('graphql.anilist.co'),
-    );
-    expect(anilistCalls.length).toBe(2);
-
-    // No Apprise alert because AniDB was explicitly skipped
-    const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
-      c[0].toString().includes('http://apprise-mock'),
-    );
-    expect(appriseCalls.length).toBe(0);
-  });
-
-  test('should alert Missing: AniDB when AniList is mapped via override but AniDB is missing', async () => {
-    appConfig.simkl.users = { 'test-user': 'mock-simkl-user-token' };
-    appConfig.anilist = { users: { 'test-user': 'mock-anilist-user-token' } };
-
-    const tvdbOverrides = TvdbOverridesIndex.parse({
-      '313131': {
-        title: 'AniList Only Anime',
-        seasons: {
-          '1': {
-            episodes: {
-              '1': {
-                name: 'Episode 1',
-                anilistId: 55555,
-                anilistEpisode: 1,
+                name: 'Skipped Anime Movie',
+                skipAniList: true,
               },
             },
           },
@@ -1489,30 +1420,50 @@ describe('Main Webhook Handler', () => {
     });
     defaultAnimeResolver.setIndices(null, null, null, tvdbOverrides);
 
-    const payload: any = {
+    // PlaybackStart should not fire Apprise alert
+    await handleWebhook({
       NotificationUsername: 'test-user',
-      ItemType: 'Episode',
-      Name: 'Episode 1',
-      SeriesName: 'AniList Only Anime',
-      LibraryName: 'Anime Shows',
-      SeasonNumber: 1,
-      EpisodeNumber: 1,
+      ItemType: 'Movie',
+      ItemId: 'movie-skip-1',
+      Name: 'Skipped Anime Movie',
+      LibraryName: 'Anime Movies',
       NotificationType: 'PlaybackStart',
       RunTimeTicks: 10000000,
       PlaybackPositionTicks: 0,
-      Series_Provider_tvdb: '313131',
-    };
-
-    await handleWebhook(payload);
+      Provider_tmdb: '777888',
+    } as any);
     await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fetchMock).not.toHaveBeenCalled();
 
+    // PlaybackStop should fall back to standard Simkl movie without Apprise alert or AniList call
+    await handleWebhook(
+      {
+        NotificationUsername: 'test-user',
+        ItemType: 'Movie',
+        ItemId: 'movie-skip-1',
+        Name: 'Skipped Anime Movie',
+        LibraryName: 'Anime Movies',
+        NotificationType: 'PlaybackStop',
+        RunTimeTicks: 1000,
+        PlaybackPositionTicks: 900,
+        Provider_tmdb: '777888',
+      } as any,
+      { debounceMs: 50 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const simklCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('api.simkl.com'),
+    );
+    expect(simklCalls.length).toBe(1);
     const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
       c[0].toString().includes('http://apprise-mock'),
     );
-    expect(appriseCalls.length).toBe(1);
-    const appriseBody = JSON.parse(appriseCalls[0][1].body);
-    expect(appriseBody.body).toContain('Missing: AniDB');
-    expect(appriseBody.body).not.toContain('Missing: AniList');
+    expect(appriseCalls.length).toBe(0);
+    const anilistCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('graphql.anilist.co'),
+    );
+    expect(anilistCalls.length).toBe(0);
   });
 
   describe('Continuous Sync (ItemAdded Webhooks)', () => {
