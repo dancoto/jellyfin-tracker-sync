@@ -27,6 +27,66 @@ export type OfficialMappingsMap = Record<
   Record<string, Record<string, OfficialEpisodeInfo | null>>
 >;
 
+/**
+ * Adds synthetic catalog entries for shows that exist in mapping-overrides.json
+ * but are missing from the media server catalog. Preserves `isPrivate` from either
+ * the override itself or a matching catalog show (by TMDB ID or exact title) so
+ * private shows never leak into the non-private view.
+ */
+export const mergeOrphanedOverridesIntoCatalog = (
+  catalogShows: AnimeCatalog,
+  overrides: RawTvdbOverrides,
+): void => {
+  const catalogByTmdb = new Map<string, AnimeCatalog[string]>();
+  const catalogByTitle = new Map<string, AnimeCatalog[string]>();
+
+  for (const [key, catShow] of Object.entries(catalogShows)) {
+    const effectiveTmdb =
+      catShow.tmdbId?.trim() || (key.startsWith('tmdb-') ? key.slice('tmdb-'.length).trim() : '');
+    if (effectiveTmdb) {
+      catalogByTmdb.set(effectiveTmdb, catShow);
+    }
+    if (catShow.title?.trim()) {
+      catalogByTitle.set(catShow.title.toLowerCase().trim(), catShow);
+    }
+  }
+
+  for (const [tvdbId, show] of Object.entries(overrides)) {
+    if (!catalogShows[tvdbId]) {
+      const overrideTmdb =
+        show.tmdbId?.trim() ||
+        (tvdbId.startsWith('tmdb-') ? tvdbId.slice('tmdb-'.length).trim() : '');
+      const matched =
+        (overrideTmdb ? catalogByTmdb.get(overrideTmdb) : undefined) ??
+        (show.title?.trim() ? catalogByTitle.get(show.title.toLowerCase().trim()) : undefined);
+
+      catalogShows[tvdbId] = {
+        tvdbId,
+        title: show.title || `Show ${tvdbId}`,
+        tmdbId: show.tmdbId ?? matched?.tmdbId,
+        isPrivate: show.isPrivate ?? matched?.isPrivate,
+        libraryName: matched?.libraryName,
+        seasons: {},
+      };
+      for (const [sKey, sea] of Object.entries(show.seasons || {})) {
+        const sNum = parseInt(sKey, 10);
+        catalogShows[tvdbId].seasons[sKey] = {
+          seasonNumber: sNum,
+          name: sea.name,
+          episodes: {},
+        };
+        for (const [eKey, ep] of Object.entries(sea.episodes || {})) {
+          catalogShows[tvdbId].seasons[sKey].episodes[eKey] = {
+            episodeNumber: parseInt(eKey, 10),
+            name: ep.name,
+            exists: false,
+          };
+        }
+      }
+    }
+  }
+};
+
 export const handleGetOverrides = async (): Promise<Response> => {
   if (!defaultAnimeResolver.isInitialized()) {
     try {
@@ -48,36 +108,13 @@ export const handleGetOverrides = async (): Promise<Response> => {
     }
   }
 
-  // Load Jellyfin anime catalog
+  // Load media server anime catalog
   const catalogData = loadCatalog();
   const catalogShows: AnimeCatalog = { ...catalogData.shows };
 
   // Ensure any shows present in overrides but missing from catalog are represented
-  for (const [tvdbId, show] of Object.entries(overrides)) {
-    if (!catalogShows[tvdbId]) {
-      catalogShows[tvdbId] = {
-        tvdbId,
-        title: show.title || `Show ${tvdbId}`,
-        tmdbId: show.tmdbId,
-        seasons: {},
-      };
-      for (const [sKey, sea] of Object.entries(show.seasons || {})) {
-        const sNum = parseInt(sKey, 10);
-        catalogShows[tvdbId].seasons[sKey] = {
-          seasonNumber: sNum,
-          name: sea.name,
-          episodes: {},
-        };
-        for (const [eKey, ep] of Object.entries(sea.episodes || {})) {
-          catalogShows[tvdbId].seasons[sKey].episodes[eKey] = {
-            episodeNumber: parseInt(eKey, 10),
-            name: ep.name,
-            exists: false,
-          };
-        }
-      }
-    }
-  }
+  // without leaking private shows into the public view.
+  mergeOrphanedOverridesIntoCatalog(catalogShows, overrides);
 
   // Pre-compute official AniList mappings for all episodes in the catalog
   const official: OfficialMappingsMap = {};
@@ -160,10 +197,19 @@ export const handleSaveOverrides = async (req: Request): Promise<Response> => {
       }
     }
 
+    const catalogShows = loadCatalog().shows;
+
     if (body.overrides) {
-      currentOverrides = pruneSparseOverrides(body.overrides);
+      const enriched: RawTvdbOverrides = {};
+      for (const [id, show] of Object.entries(body.overrides)) {
+        const catShow = catalogShows[id];
+        enriched[id] = catShow?.isPrivate ? { ...show, isPrivate: true } : show;
+      }
+      currentOverrides = pruneSparseOverrides(enriched);
     } else if (body.tvdbId && body.show) {
-      const prunedSingle = pruneSparseOverrides({ [body.tvdbId]: body.show });
+      const catShow = catalogShows[body.tvdbId];
+      const showToSave = catShow?.isPrivate ? { ...body.show, isPrivate: true } : body.show;
+      const prunedSingle = pruneSparseOverrides({ [body.tvdbId]: showToSave });
       const singleShow = prunedSingle[body.tvdbId];
       if (singleShow) {
         currentOverrides[body.tvdbId] = singleShow;

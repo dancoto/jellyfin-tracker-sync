@@ -12,6 +12,12 @@ export const CATALOG_DB_FILE_NAME = 'anime-catalog.db';
 export const CATALOG_JSON_FILE_NAME = 'anime-catalog.json';
 
 const dbCache = new Map<string, Database>();
+let lastSyncId = 0;
+
+const nextSyncId = (): number => {
+  lastSyncId = Math.max(Date.now(), lastSyncId + 1);
+  return lastSyncId;
+};
 
 export const getCatalogDbPath = (customPath?: string): string => {
   if (customPath) {
@@ -131,7 +137,12 @@ const insertCatalogData = (db: Database, data: CatalogData): void => {
       last_seen_sync = excluded.last_seen_sync
   `);
 
-  const syncId = Date.now();
+  const maxExisting = (
+    db.query('SELECT COALESCE(MAX(last_seen_sync), 0) as max_sync FROM catalog_shows').get() as {
+      max_sync: number;
+    }
+  ).max_sync;
+  const syncId = Math.max(nextSyncId(), maxExisting + 1);
 
   db.transaction(() => {
     insMeta.run(data.lastUpdated || new Date().toISOString());
@@ -175,6 +186,11 @@ const insertCatalogData = (db: Database, data: CatalogData): void => {
         }
       }
     }
+
+    // Sweep stale shows, seasons, and episodes that were not present in this full sync
+    db.query('DELETE FROM catalog_episodes WHERE last_seen_sync < ?').run(syncId);
+    db.query('DELETE FROM catalog_seasons WHERE last_seen_sync < ?').run(syncId);
+    db.query('DELETE FROM catalog_shows WHERE last_seen_sync < ?').run(syncId);
   })();
 };
 
@@ -398,7 +414,12 @@ export const getSingleShowFromDb = (tvdbId: string, customPath?: string): Catalo
 
 export const saveSingleShowToDb = (show: CatalogShow, customPath?: string): void => {
   const db = getCatalogDb(customPath);
-  const syncId = Date.now();
+  const maxExisting = (
+    db.query('SELECT COALESCE(MAX(last_seen_sync), 0) as max_sync FROM catalog_shows').get() as {
+      max_sync: number;
+    }
+  ).max_sync;
+  const syncId = Math.max(nextSyncId(), maxExisting + 1);
 
   const insShow = db.prepare(`
     INSERT INTO catalog_shows (tvdb_id, title, tmdb_id, jellyfin_series_id, is_movie, is_private, library_name, last_seen_sync)

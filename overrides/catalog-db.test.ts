@@ -175,6 +175,45 @@ describe('Catalog SQLite Database Engine', () => {
     expect(remaining.shows['402']).toBeUndefined();
   });
 
+  test('saveCatalogToDb should sweep stale shows and episodes from previous syncs', () => {
+    const oldShow: CatalogShow = {
+      tvdbId: '901',
+      title: 'Old Jellyfin Show',
+      libraryName: 'Old Library',
+      seasons: {
+        '1': {
+          seasonNumber: 1,
+          episodes: {
+            '1': { episodeNumber: 1, name: 'Ep 1', exists: true },
+            '2': { episodeNumber: 2, name: 'Ep 2', exists: true },
+          },
+        },
+      },
+    };
+    const newShow: CatalogShow = {
+      tvdbId: '902',
+      title: 'Current Emby Show',
+      libraryName: 'Anime',
+      seasons: {
+        '1': {
+          seasonNumber: 1,
+          episodes: {
+            '1': { episodeNumber: 1, name: 'Ep 1', exists: true },
+          },
+        },
+      },
+    };
+
+    saveCatalogToDb({ lastUpdated: '2026-01-01T00:00:00.000Z', shows: { '901': oldShow } }, tempDbPath);
+    expect(loadCatalogFromDb(tempDbPath).shows['901']).toBeDefined();
+
+    saveCatalogToDb({ lastUpdated: '2026-01-02T00:00:00.000Z', shows: { '902': newShow } }, tempDbPath);
+    const loaded = loadCatalogFromDb(tempDbPath);
+    expect(loaded.shows['901']).toBeUndefined();
+    expect(loaded.shows['902']).toBeDefined();
+    expect(loaded.shows['902']?.title).toBe('Current Emby Show');
+  });
+
   test('should auto-migrate from JSON on first database access if JSON exists', () => {
     const jsonData: CatalogData = {
       lastUpdated: '2026-10-15T12:00:00.000Z',

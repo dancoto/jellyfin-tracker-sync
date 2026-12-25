@@ -22,6 +22,7 @@ export interface RawSeasonOverride {
 export interface RawShowOverride {
   title?: string;
   tmdbId?: string;
+  isPrivate?: boolean;
   seasons?: Record<string | number, RawSeasonOverride>;
 }
 

@@ -41,6 +41,9 @@ export const syncMediaServerCatalog = async (
 
   // 1. Fetch virtual folders and identify anime libraries
   const vFolders = await mediaClient.getVirtualFolders();
+  logger.info(
+    `[Catalog] Connected to ${mediaClient.label} (${serverConfig.url}). Discovered ${vFolders.length} library folder(s): ${vFolders.map((f) => `"${f.name}"`).join(', ') || 'none'}`,
+  );
 
   let targetFolders = vFolders.filter((f) => isAnimeLibrary(f.name));
   if (options?.libraryNames && options.libraryNames.length > 0) {

@@ -23,6 +23,7 @@ import { handleGetUsers, handleRefreshUser } from './routes/users.routes';
 import { startBackgroundJobs } from './server/scheduler';
 import { serveSpa, serveStaticOrSpaFallback } from './server/static';
 import { initLogger } from './shared/logger';
+import { getMediaServerConfig, getMediaServerLabel } from './shared/config';
 import { flushAllQueues } from './simkl/batcher';
 
 // Re-exports for backwards compatibility
@@ -118,6 +119,14 @@ const server = Bun.serve({
 });
 
 console.log(`Server running at ${server.port}`);
+const activeMediaServer = getMediaServerConfig();
+if (activeMediaServer) {
+  console.log(
+    `Active media server: ${getMediaServerLabel(activeMediaServer.type)} (${activeMediaServer.url})`,
+  );
+} else {
+  console.log('Active media server: none configured');
+}
 
 const handleShutdown = async (signal: string) => {
   console.log(`Received ${signal}. Flushing pending scrobbles before exiting...`);
