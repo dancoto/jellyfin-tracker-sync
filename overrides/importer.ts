@@ -6,8 +6,13 @@ import {
   type RawSeasonOverride,
   type RawTvdbOverrides,
 } from '../anime/tvdb-overrides';
-import { isAnimeLibrary, isExcludedLibrary } from '../jellyfin/normalizer';
-import { appConfig } from '../shared/config';
+import {
+  getMediaServerClient,
+  isAnimeLibrary,
+  isExcludedLibrary,
+  type MediaServerItem,
+} from '../media-server';
+import { getMediaServerConfig } from '../shared/config';
 import { logger } from '../shared/logger';
 
 export interface ImportSummary {
@@ -26,27 +31,15 @@ export interface ImportOptions {
   customOverridesPath?: string;
 }
 
-interface JellyfinItem {
-  Id: string;
-  Name?: string;
-  SeriesId?: string;
-  SeriesName?: string;
-  IndexNumber?: number;
-  ParentIndexNumber?: number;
-  ProviderIds?: Record<string, string>;
-  LocationType?: string;
-  Path?: string;
-  Container?: string;
-}
-
 export const importJellyfinAnimeMappings = async (
   options?: ImportOptions,
 ): Promise<ImportSummary> => {
-  const jellyfinConfig = appConfig.jellyfin;
-  if (!jellyfinConfig?.url || !jellyfinConfig?.token) {
-    throw new Error('Jellyfin is not configured in config.toml (missing url or token).');
+  const serverConfig = getMediaServerConfig();
+  if (!serverConfig?.url || !serverConfig?.token) {
+    throw new Error('Media server is not configured in config.toml (missing url or token).');
   }
 
+  const mediaClient = getMediaServerClient(serverConfig.type);
   const filePath = TvdbOverridesIndex.getFilePath(options?.customOverridesPath);
   let currentOverrides: RawTvdbOverrides = {};
   let backupPath: string | undefined;
@@ -62,32 +55,23 @@ export const importJellyfinAnimeMappings = async (
     }
   }
 
-  const headers = {
-    Authorization: `MediaBrowser Token="${jellyfinConfig.token}"`,
-    Accept: 'application/json',
-  };
-
   // 2. Fetch virtual folders and identify anime libraries
-  const vFoldersRes = await fetch(`${jellyfinConfig.url}/Library/VirtualFolders`, { headers });
-  if (!vFoldersRes.ok) {
-    throw new Error(`Failed to fetch Jellyfin virtual folders: HTTP ${vFoldersRes.status}`);
-  }
-  const vFolders = (await vFoldersRes.json()) as Array<{ Name: string; ItemId: string }>;
+  const vFolders = await mediaClient.getVirtualFolders();
 
-  let targetFolders = vFolders.filter((f) => isAnimeLibrary(f.Name));
+  let targetFolders = vFolders.filter((f) => isAnimeLibrary(f.name));
   if (options?.libraryNames && options.libraryNames.length > 0) {
     const selected = options.libraryNames.map((n) => n.toLowerCase());
     targetFolders = vFolders.filter(
-      (f) => selected.includes(f.Name.toLowerCase()) && !isExcludedLibrary(f.Name),
+      (f) => selected.includes(f.name.toLowerCase()) && !isExcludedLibrary(f.name),
     );
   }
 
   if (targetFolders.length === 0) {
-    throw new Error('No anime libraries found matching criteria in Jellyfin.');
+    throw new Error(`No anime libraries found matching criteria in ${mediaClient.label}.`);
   }
 
   const summary: ImportSummary = {
-    librariesScanned: targetFolders.map((f) => f.Name),
+    librariesScanned: targetFolders.map((f) => f.name),
     totalSeriesScanned: 0,
     totalEpisodesScanned: 0,
     totalMoviesScanned: 0,
@@ -102,59 +86,44 @@ export const importJellyfinAnimeMappings = async (
 
   // 3. Process each anime library
   for (const folder of targetFolders) {
-    logger.info(`[Importer] Scanning anime library "${folder.Name}"...`);
+    logger.info(`[Importer] Scanning ${mediaClient.label} anime library "${folder.name}"...`);
 
-    // Fetch all series in this library
-    const seriesUrl = new URL('/Items', jellyfinConfig.url);
-    seriesUrl.searchParams.set('parentId', folder.ItemId);
-    seriesUrl.searchParams.set('recursive', 'true');
-    seriesUrl.searchParams.set('includeItemTypes', 'Series');
-    seriesUrl.searchParams.set('fields', 'ProviderIds,Name');
+    const seriesList = await mediaClient.getItems({
+      parentId: folder.itemId,
+      recursive: true,
+      includeItemTypes: ['Series'],
+      fields: ['ProviderIds', 'Name'],
+    });
 
-    const seriesRes = await fetch(seriesUrl.toString(), { headers });
-    let seriesList: JellyfinItem[] = [];
-    if (seriesRes.ok) {
-      const data = (await seriesRes.json()) as { Items?: JellyfinItem[] };
-      seriesList = data.Items ?? [];
-    }
+    const episodesList = await mediaClient.getItems({
+      parentId: folder.itemId,
+      recursive: true,
+      includeItemTypes: ['Episode'],
+      fields: [
+        'ProviderIds',
+        'Name',
+        'IndexNumber',
+        'ParentIndexNumber',
+        'SeriesName',
+        'SeriesId',
+        'LocationType',
+        'Path',
+      ],
+    });
 
-    // Fetch all episodes in this library
-    const episodesUrl = new URL('/Items', jellyfinConfig.url);
-    episodesUrl.searchParams.set('parentId', folder.ItemId);
-    episodesUrl.searchParams.set('recursive', 'true');
-    episodesUrl.searchParams.set('includeItemTypes', 'Episode');
-    episodesUrl.searchParams.set(
-      'fields',
-      'ProviderIds,Name,IndexNumber,ParentIndexNumber,SeriesName,SeriesId,LocationType,Path',
-    );
-
-    const episodesRes = await fetch(episodesUrl.toString(), { headers });
-    let episodesList: JellyfinItem[] = [];
-    if (episodesRes.ok) {
-      const data = (await episodesRes.json()) as { Items?: JellyfinItem[] };
-      episodesList = data.Items ?? [];
-    }
-
-    // Fetch all standalone movies in this library (e.g. Anime Movies folder)
-    const moviesUrl = new URL('/Items', jellyfinConfig.url);
-    moviesUrl.searchParams.set('parentId', folder.ItemId);
-    moviesUrl.searchParams.set('recursive', 'true');
-    moviesUrl.searchParams.set('includeItemTypes', 'Movie');
-    moviesUrl.searchParams.set('fields', 'ProviderIds,Name');
-
-    const moviesRes = await fetch(moviesUrl.toString(), { headers });
-    let moviesList: JellyfinItem[] = [];
-    if (moviesRes.ok) {
-      const data = (await moviesRes.json()) as { Items?: JellyfinItem[] };
-      moviesList = data.Items ?? [];
-    }
+    const moviesList = await mediaClient.getItems({
+      parentId: folder.itemId,
+      recursive: true,
+      includeItemTypes: ['Movie'],
+      fields: ['ProviderIds', 'Name'],
+    });
 
     summary.totalSeriesScanned += seriesList.length;
     summary.totalEpisodesScanned += episodesList.length;
     summary.totalMoviesScanned += moviesList.length;
 
     // Group episodes by SeriesId
-    const episodesBySeries = new Map<string, JellyfinItem[]>();
+    const episodesBySeries = new Map<string, MediaServerItem[]>();
     for (const ep of episodesList) {
       const sId = ep.SeriesId || '';
       if (!episodesBySeries.has(sId)) {
@@ -167,20 +136,20 @@ export const importJellyfinAnimeMappings = async (
     for (const series of seriesList) {
       const eps = episodesBySeries.get(series.Id) ?? [];
 
-      // Determine TVDB ID from series or episodes
       const sProv = series.ProviderIds ?? {};
-      let tvdbId = sProv.Tvdb || sProv.tvdb;
+      let tvdbId = sProv.Tvdb || sProv.TVDB || sProv.tvdb;
       if (!tvdbId) {
         for (const ep of eps) {
           const epProv = ep.ProviderIds ?? {};
-          if (epProv.Tvdb || epProv.tvdb) {
-            tvdbId = epProv.Tvdb || epProv.tvdb;
+          const epTvdb = epProv.Tvdb || epProv.TVDB || epProv.tvdb;
+          if (epTvdb) {
+            tvdbId = epTvdb;
             break;
           }
         }
       }
 
-      const tmdbId = sProv.Tmdb || sProv.tmdb;
+      const tmdbId = sProv.Tmdb || sProv.TMDB || sProv.tmdb;
       const showKey = tvdbId
         ? String(tvdbId).trim()
         : tmdbId
@@ -191,15 +160,15 @@ export const importJellyfinAnimeMappings = async (
       if (!show) {
         show = {
           title: series.Name,
-          tmdbId: sProv.Tmdb || sProv.tmdb,
+          tmdbId,
           seasons: {},
         };
         currentOverrides[showKey] = show;
         summary.showsAdded++;
       } else {
         if (!show.title && series.Name) show.title = series.Name;
-        if (!show.tmdbId && (sProv.Tmdb || sProv.tmdb)) {
-          show.tmdbId = sProv.Tmdb || sProv.tmdb;
+        if (!show.tmdbId && tmdbId) {
+          show.tmdbId = tmdbId;
         }
         if (!show.seasons) show.seasons = {};
       }
@@ -210,7 +179,6 @@ export const importJellyfinAnimeMappings = async (
         const seasonNum = ep.ParentIndexNumber ?? 1;
         const epNum = ep.IndexNumber ?? 1;
 
-        // Exclude specials (Season 0) that do not exist in Jellyfin (virtual / missing)
         const isVirtualSpecial =
           seasonNum === 0 && (ep.LocationType === 'Virtual' || (!ep.Path && !ep.Container));
         if (isVirtualSpecial) {
@@ -231,13 +199,11 @@ export const importJellyfinAnimeMappings = async (
 
         const existingEp = season.episodes[epKey];
         if (existingEp) {
-          // CRITICAL: PRESERVE EXISTING MANUAL OVERRIDE!
           summary.preservedManualEpisodes++;
           if (!existingEp.name && ep.Name) {
             existingEp.name = ep.Name;
           }
         } else {
-          // New episode added to overrides index
           const newEp: RawEpisodeOverride = {
             name: ep.Name ?? `Episode ${epNum}`,
           };
@@ -250,8 +216,8 @@ export const importJellyfinAnimeMappings = async (
     // 5. Merge Movies into overrides (Season 0, Episode 1)
     for (const movie of moviesList) {
       const mProv = movie.ProviderIds ?? {};
-      const tvdbId = mProv.Tvdb || mProv.tvdb;
-      const tmdbId = mProv.Tmdb || mProv.tmdb;
+      const tvdbId = mProv.Tvdb || mProv.TVDB || mProv.tvdb;
+      const tmdbId = mProv.Tmdb || mProv.TMDB || mProv.tmdb;
       const showKey = tvdbId
         ? String(tvdbId).trim()
         : tmdbId
@@ -262,15 +228,15 @@ export const importJellyfinAnimeMappings = async (
       if (!show) {
         show = {
           title: movie.Name,
-          tmdbId: mProv.Tmdb || mProv.tmdb,
+          tmdbId,
           seasons: {},
         };
         currentOverrides[showKey] = show;
         summary.showsAdded++;
       } else {
         if (!show.title && movie.Name) show.title = movie.Name;
-        if (!show.tmdbId && (mProv.Tmdb || mProv.tmdb)) {
-          show.tmdbId = mProv.Tmdb || mProv.tmdb;
+        if (!show.tmdbId && tmdbId) {
+          show.tmdbId = tmdbId;
         }
         if (!show.seasons) show.seasons = {};
       }

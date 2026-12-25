@@ -1,20 +1,21 @@
-import { defaultJellyfinClient } from '../jellyfin';
-import { appConfig } from '../shared/config';
 import { validateAniListUserToken } from '../anilist/auth';
+import { getMediaServerClient } from '../media-server';
+import { appConfig, getMediaServerConfig } from '../shared/config';
 import { refreshUserToken, validateUserToken } from '../simkl/auth';
 import { getAniListRedirectUri, getRedirectUri } from './auth.routes';
 
 export const handleGetUsers = async (req: Request): Promise<Response> => {
   try {
-    let jfUsers: { id: string; name: string }[] = [];
+    const mediaClient = getMediaServerClient();
+    let serverUsers: { id: string; name: string }[] = [];
     try {
-      jfUsers = await defaultJellyfinClient.getUsers();
+      serverUsers = await mediaClient.getUsers();
     } catch (err) {
-      console.error('Failed querying Jellyfin users for /api/users:', err);
+      console.error(`Failed querying ${mediaClient.label} users for /api/users:`, err);
     }
     const allUsernames = new Set<string>();
 
-    for (const u of jfUsers) {
+    for (const u of serverUsers) {
       allUsernames.add(u.name);
     }
     for (const u of Object.keys(appConfig.simkl.users || {})) {
@@ -134,7 +135,13 @@ export const handleGetUsers = async (req: Request): Promise<Response> => {
         hasClientSecret: Boolean(appConfig.anilist?.client_secret),
         redirectUri: anilistRedirectUri,
       },
-      jellyfinUsers: jfUsers,
+      mediaServer: {
+        type: mediaClient.type,
+        label: mediaClient.label,
+        configured: Boolean(getMediaServerConfig()),
+      },
+      mediaServerUsers: serverUsers,
+      jellyfinUsers: serverUsers,
       users: userStatuses,
     });
   } catch (err: any) {

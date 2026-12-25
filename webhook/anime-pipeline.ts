@@ -1,6 +1,6 @@
 import { defaultAnimeResolver } from '../anime';
 import { enqueueAniListScrobble } from '../anilist/scrobbler';
-import { type normalizeJellyfinWebhook } from '../jellyfin';
+import { type NormalizedPlaybackEvent } from '../media-server';
 import { logger } from '../shared/logger';
 import { enqueueScrobble } from '../simkl/batcher';
 import { handleMissingAnimeMapping, handleMissingAnimeMovieMapping } from './alerts';
@@ -23,7 +23,7 @@ export interface ScrobbleTokens {
 }
 
 export const checkIfAnimeFallback = (
-  event: ReturnType<typeof normalizeJellyfinWebhook>,
+  event: NormalizedPlaybackEvent,
 ): boolean => {
   // Check if provider IDs or series match AniBridge
   if (event.itemType === 'Episode') {
@@ -53,7 +53,7 @@ export const checkIfAnimeFallback = (
 };
 
 export const processAnimeEpisodeScrobble = async (
-  event: ReturnType<typeof normalizeJellyfinWebhook>,
+  event: NormalizedPlaybackEvent,
   tokens: ScrobbleTokens,
   context: AnimePipelineContext,
   options?: AnimePipelineOptions,
@@ -185,7 +185,7 @@ export const processAnimeEpisodeScrobble = async (
 };
 
 export const processAnimeMovieScrobble = async (
-  event: ReturnType<typeof normalizeJellyfinWebhook>,
+  event: NormalizedPlaybackEvent,
   tokens: ScrobbleTokens,
   context: AnimePipelineContext,
   options?: AnimePipelineOptions,
@@ -279,7 +279,7 @@ export const processAnimeMovieScrobble = async (
 };
 
 export const processAnimeScrobble = async (
-  event: ReturnType<typeof normalizeJellyfinWebhook>,
+  event: NormalizedPlaybackEvent,
   tokens: ScrobbleTokens,
   context: AnimePipelineContext,
   options?: AnimePipelineOptions,

@@ -1,6 +1,6 @@
 # jellyfin-tracker-sync
 
-A lightweight, high-performance media sync webhook server built in TypeScript with [Bun](https://bun.sh/). It listens directly to Jellyfin playback webhook events, automatically routes between Anime (using AniBridge cross-referencing to AniList with TVDB fallback) and standard TV Shows/Movies (using TVDB, TMDB, and IMDb IDs), and synchronizes watch history to your Simkl and AniList accounts.
+A lightweight, high-performance media sync webhook server built in TypeScript with [Bun](https://bun.sh/). It listens directly to **Jellyfin** or **Emby** playback webhook events, automatically routes between Anime (using AniBridge cross-referencing to AniList with TVDB fallback) and standard TV Shows/Movies (using TVDB, TMDB, and IMDb IDs), and synchronizes watch history to your Simkl and AniList accounts.
 
 It includes a modern **Angular Single-Page Application (SPA)** with Angular Material UI for visual tracker authentication, token health monitoring, and anime mapping overrides management.
 
@@ -68,7 +68,8 @@ flowchart TD
   - **1. Overrides** (`mapping-overrides.json`): Sparse user-configured overrides evaluated with top priority.
   - **2. AniBridge** (`mappings.min.json`): Fast, indexed mappings translating TVDB/TMDB seasons into AniList entries with support for continuous seasons, specials, multi-part ratios, and movies.
   - **3. Anime-Lists** (`anime-list-full.xml`): Community XML fallback for unplaced titles.
-- **[jellyfin/](./jellyfin)**: Webhook normalizer and lightweight Jellyfin API client with in-memory caching to resolve series IDs and parent collection/library names if missing from the webhook payload.
+- **[media-server/](./media-server)**: Media server adapter layer supporting both **Jellyfin** and **Emby** (webhook normalizers for JSON and `multipart/form-data`, API clients with `Authorization: MediaBrowser` and `X-Emby-Token` auth, `/emby` URL handling, and in-memory caching for series provider IDs and parent libraries).
+- **[jellyfin/](./jellyfin)**: Backwards-compatible re-exports from `media-server/`.
 - **[simkl/](./simkl)**: Simkl API scrobbler with PKCE OAuth 2.0, token management, batch queuing, and retry handling.
 - **[anilist/](./anilist)**: AniList GraphQL scrobbler with token management, watch progress debouncing, rate-limit backoff, and privacy flags.
 - **[apprise/](./apprise)**: Generates and posts missing mapping and failure notifications to an Apprise notification endpoint.
@@ -78,7 +79,9 @@ flowchart TD
 
 ## ✨ Features
 
-- **Direct Jellyfin Webhook Ingestion**: Listens directly to Jellyfin's Generic Webhook destination for `PlaybackStop`, `PlaybackStart`, and `ItemAdded` events.
+- **Direct Jellyfin & Emby Webhook Ingestion**:
+  - Jellyfin Generic Webhook (`PlaybackStop`, `PlaybackStart`, `ItemAdded`, `UserDataSaved`) on `/webhook` or `/webhook/jellyfin`.
+  - Emby Webhooks (`playback.stop`, `playback.start`, `playback.scrobble`, `item.markplayed`, `library.new`) in either `multipart/form-data` or `application/json` mode on `/webhook` or `/webhook/emby`.
 - **Dual Pipeline (Anime & Non-Anime)**: Automatically identifies Anime libraries and routes them through the anime mapping engine (AniList primary with TVDB fallback), while routing standard TV Shows and Movies directly via TVDB, TMDB, and IMDb IDs.
 - **Private Anime Libraries**: Configure sensitive libraries (e.g., `Other Anime`, `Other Anime Movies`) in `config.toml`:
   - **Never sent to Simkl** (prevents unwanted scrobbles).
@@ -113,7 +116,9 @@ flowchart TD
 
 ## 🛠️ Prerequisites
 
-- **[Jellyfin](https://jellyfin.org/) 10.9.X+** with **Webhook plugin** (Generic destination configured to POST to `http://<bridge-host>:3000/webhook`)
+- **Media Server** (choose one):
+  - **[Jellyfin](https://jellyfin.org/) 10.9.X+** with the **Webhook plugin** (Generic destination configured to POST to `http://<bridge-host>:3000/webhook/jellyfin` or `/webhook`)
+  - **[Emby](https://emby.media/) 4.8+** with **Emby Premiere** (required by Emby for Webhooks), configured to POST to `http://<bridge-host>:3000/webhook/emby` or `/webhook` (both `multipart/form-data` and `application/json` are supported). Recommended Emby webhook events: `Playback Start`, `Playback Stop`, `Mark Played`, and `New Media Added` (`library.new`). *(Avoid enabling both `Playback Stop` and `Scrobble` simultaneously unless you want duplicate triggers.)*
 - **[Simkl](https://simkl.com/) account**:
   - Register an application in the [Simkl Developer Console](https://api.simkl.org/api-reference/introduction).
 - **[AniList](https://anilist.co/) account** _(optional)_:
@@ -161,9 +166,12 @@ cd frontend && bun install && cd ..
    Create a `config.toml` in the root of the project (or copy from `config.example.toml`):
 
 ```toml
-[jellyfin]
-url = "http://YOUR_JELLYFIN_SERVER:8096"
-token = "YOUR_JELLYFIN_API_KEY"
+# Canonical media server block (supports type = "jellyfin" or "emby")
+# Legacy [jellyfin] and shorthand [emby] blocks are also supported.
+[media_server]
+type = "emby" # or "jellyfin"
+url = "http://YOUR_MEDIA_SERVER:8096"
+token = "YOUR_API_KEY"
 
 # Optional: Explicitly define anime libraries (defaults to any library containing "Anime")
 # anime_libraries = ["Anime", "Anime Movies"]
@@ -175,7 +183,7 @@ token = "YOUR_JELLYFIN_API_KEY"
 # excluded_libraries = ["Home Videos", "Photos"]
 
 # Optional: Continuous sync debouncing when new items are added
-# [jellyfin.continuous_sync]
+# [media_server.continuous_sync]
 # enabled = true
 # debounce_ms = 5000
 

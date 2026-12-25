@@ -1,7 +1,7 @@
-import { defaultJellyfinClient } from '../jellyfin';
-import { appConfig } from '../shared/config';
+import { getMediaServerClient } from '../media-server';
+import { getMediaServerConfig } from '../shared/config';
 import { logger } from '../shared/logger';
-import { syncJellyfinSeries, type SeriesSyncSummary } from './catalog';
+import { syncMediaServerSeries, type SeriesSyncSummary } from './catalog';
 
 export interface SeriesSyncQueueItem {
   tvdbId?: string;
@@ -30,14 +30,14 @@ export interface PendingSeriesSync {
 const pendingQueue = new Map<string, PendingSeriesSync>();
 export const DEFAULT_DEBOUNCE_MS = 20000; // 20 seconds default debounce for batch season/episode drops
 
-let activeSyncSeries = syncJellyfinSeries;
+let activeSyncSeries = syncMediaServerSeries;
 
-export const setSeriesSyncRunner = (runner: typeof syncJellyfinSeries): void => {
+export const setSeriesSyncRunner = (runner: typeof syncMediaServerSeries): void => {
   activeSyncSeries = runner;
 };
 
 export const resetSeriesSyncRunner = (): void => {
-  activeSyncSeries = syncJellyfinSeries;
+  activeSyncSeries = syncMediaServerSeries;
 };
 
 /**
@@ -56,7 +56,8 @@ export const getSeriesSyncKey = (tvdbId?: string, jellyfinSeriesId?: string): st
  * ensuring only one library scan occurs once all files are indexed.
  */
 export const enqueueSeriesSync = (item: SeriesSyncQueueItem): void => {
-  if (appConfig?.jellyfin?.continuous_sync?.enabled === false) {
+  const serverConfig = getMediaServerConfig();
+  if (serverConfig?.continuous_sync?.enabled === false) {
     logger.debug('[ContinuousSync] Continuous sync is disabled in config. Ignoring item.');
     return;
   }
@@ -123,7 +124,7 @@ export const enqueueSeriesSync = (item: SeriesSyncQueueItem): void => {
   const entry = pendingQueue.get(key)!;
   const configuredDebounce =
     item.debounceMs ??
-    appConfig?.jellyfin?.continuous_sync?.debounce_ms ??
+    serverConfig?.continuous_sync?.debounce_ms ??
     (process.env.NODE_ENV === 'test' ? 0 : DEFAULT_DEBOUNCE_MS);
 
   if (configuredDebounce <= 0) {
@@ -155,10 +156,12 @@ export const flushSeriesSync = async (key: string): Promise<SeriesSyncSummary | 
   let tvdbId = pending.tvdbId;
   const jellyfinSeriesId = pending.jellyfinSeriesId;
 
-  // If tvdbId was not available in webhook payload, attempt fetching from Jellyfin API
+  const mediaClient = getMediaServerClient();
+
+  // If tvdbId was not available in webhook payload, attempt fetching from Media Server API
   if (!tvdbId && jellyfinSeriesId) {
     try {
-      const fetched = await defaultJellyfinClient.getSeriesProviderIds(jellyfinSeriesId, {
+      const fetched = await mediaClient.getSeriesProviderIds(jellyfinSeriesId, {
         forceRefresh: true,
       });
       if (fetched?.tvdb) {
@@ -166,7 +169,7 @@ export const flushSeriesSync = async (key: string): Promise<SeriesSyncSummary | 
       }
     } catch (err) {
       logger.warn(
-        `[ContinuousSync] Failed resolving provider IDs for Jellyfin item ${jellyfinSeriesId}:`,
+        `[ContinuousSync] Failed resolving provider IDs for ${mediaClient.label} item ${jellyfinSeriesId}:`,
         err,
       );
     }
@@ -174,7 +177,7 @@ export const flushSeriesSync = async (key: string): Promise<SeriesSyncSummary | 
 
   const seriesTitle = pending.seriesName ?? tvdbId ?? jellyfinSeriesId ?? 'Unknown Show';
   logger.info(
-    `[ContinuousSync] Debounce expired for "${seriesTitle}" (${pending.eventCount} event(s)). Syncing series from Jellyfin...`,
+    `[ContinuousSync] Debounce expired for "${seriesTitle}" (${pending.eventCount} event(s)). Syncing series from ${mediaClient.label}...`,
   );
 
   try {
@@ -187,7 +190,7 @@ export const flushSeriesSync = async (key: string): Promise<SeriesSyncSummary | 
 
     if (summary.deleted) {
       logger.info(
-        `[ContinuousSync] Series "${summary.title}" was marked as deleted or no longer found in Jellyfin.` +
+        `[ContinuousSync] Series "${summary.title}" was marked as deleted or no longer found in ${mediaClient.label}.` +
           (summary.prunedOverridesCount > 0
             ? ` Pruned ${summary.prunedOverridesCount} orphaned overrides.`
             : ''),

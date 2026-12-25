@@ -1,7 +1,8 @@
 import path from 'node:path';
+import { flushAllAniListQueues } from './anilist/scrobbler';
 import { defaultAnimeResolver } from './anime';
-import type { RawJellyfinPayload } from './jellyfin';
 import { handleWebhook } from './main';
+import { parseWebhookRequest, type MediaServerType } from './media-server';
 import {
   handleGetOverrides,
   handleImportOverrides,
@@ -10,6 +11,8 @@ import {
   handleSyncCatalog,
   handleSyncSeries,
 } from './overrides/api';
+import { closeCatalogDb } from './overrides/catalog-store';
+import { flushAllPendingSeriesSync } from './overrides/series-debouncer';
 import {
   handleAniListCallback,
   handleAniListLogin,
@@ -20,9 +23,6 @@ import { handleGetUsers, handleRefreshUser } from './routes/users.routes';
 import { startBackgroundJobs } from './server/scheduler';
 import { serveSpa, serveStaticOrSpaFallback } from './server/static';
 import { initLogger } from './shared/logger';
-import { flushAllAniListQueues } from './anilist/scrobbler';
-import { closeCatalogDb } from './overrides/catalog-store';
-import { flushAllPendingSeriesSync } from './overrides/series-debouncer';
 import { flushAllQueues } from './simkl/batcher';
 
 // Re-exports for backwards compatibility
@@ -36,6 +36,27 @@ initLogger();
 startBackgroundJobs();
 
 const publicDir = path.resolve(import.meta.dir, 'public');
+
+const createWebhookRouteHandler =
+  (explicitSource?: MediaServerType) =>
+  async (req: Request): Promise<Response> => {
+    try {
+      const { payload, isMultipart } = await parseWebhookRequest(req);
+      const source = explicitSource ?? (isMultipart ? 'emby' : undefined);
+      handleWebhook(payload, source ? { source } : undefined).catch((error) => {
+        console.error('Failed executing background webhook handler:', error);
+      });
+      return Response.json({ status: 'processed' });
+    } catch (error) {
+      return Response.json(
+        {
+          status: 'error',
+          message: error instanceof Error ? error.message : String(error),
+        },
+        { status: 400 },
+      );
+    }
+  };
 
 const server = Bun.serve({
   port: 3000,
@@ -65,15 +86,9 @@ const server = Bun.serve({
     '/auth/anilist/callback': { GET: handleAniListCallback },
 
     // Webhook & Mappings
-    '/webhook': {
-      POST: async (req) => {
-        const payload = (await req.json()) as RawJellyfinPayload;
-        handleWebhook(payload).catch((error) => {
-          console.error('Failed executing background webhook handler:', error);
-        });
-        return Response.json({ status: 'processed' });
-      },
-    },
+    '/webhook': { POST: createWebhookRouteHandler() },
+    '/webhook/jellyfin': { POST: createWebhookRouteHandler('jellyfin') },
+    '/webhook/emby': { POST: createWebhookRouteHandler('emby') },
     '/mappings/refresh': {
       POST: async () => {
         console.log('Manual mapping refresh triggered via /mappings/refresh');

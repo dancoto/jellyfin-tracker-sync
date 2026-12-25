@@ -1,5 +1,6 @@
 import { defaultAnimeResolver } from '../anime';
-import { type normalizeJellyfinWebhook } from '../jellyfin';
+import { type NormalizedPlaybackEvent } from '../media-server';
+import { getMediaServerLabel } from '../shared/config';
 import { logger } from '../shared/logger';
 import { sendNotification } from '../apprise';
 
@@ -11,7 +12,7 @@ export const clearNotificationCooldowns = (): void => {
 };
 
 export const handleMissingAnimeMapping = (
-  event: ReturnType<typeof normalizeJellyfinWebhook>,
+  event: NormalizedPlaybackEvent,
   tvdbId: string | undefined,
   seasonNumber: number,
   episodeNumber: number,
@@ -55,7 +56,7 @@ export const handleMissingAnimeMapping = (
     }
   } else {
     logger.warn(
-      `[Overrides] Anime "${seriesTitle}" is missing TVDB and fallback IDs in Jellyfin. Cannot add to TVDB overrides.`,
+      `[Overrides] Anime "${seriesTitle}" is missing TVDB and fallback IDs in ${getMediaServerLabel(event.serverType)}. Cannot add to TVDB overrides.`,
     );
   }
 
@@ -67,13 +68,13 @@ export const handleMissingAnimeMapping = (
     notifiedAnimeCooldown.set(cooldownKey, now);
     sendNotification({
       title: `Missing Anime Mapping: ${seriesTitle}`,
-      body: `Show: ${seriesTitle}\nEpisode: S${seasonNumber}E${episodeNumber}\nTVDB: ${tvdbId ?? 'Not found in Jellyfin'}\nMissing: AniList${actionNotice}`,
+      body: `Show: ${seriesTitle}\nEpisode: S${seasonNumber}E${episodeNumber}\nTVDB: ${tvdbId ?? `Not found in ${getMediaServerLabel(event.serverType)}`}\nMissing: AniList${actionNotice}`,
     });
   }
 };
 
 export const handleMissingAnimeMovieMapping = (
-  event: ReturnType<typeof normalizeJellyfinWebhook>,
+  event: NormalizedPlaybackEvent,
   tvdbId: string | undefined,
   hasAniList: boolean,
   resolved: ReturnType<typeof defaultAnimeResolver.resolveMovie>,
@@ -113,7 +114,7 @@ export const handleMissingAnimeMovieMapping = (
     }
   } else {
     logger.warn(
-      `[Overrides] Anime movie "${event.name}" is missing TVDB and fallback IDs in Jellyfin. Cannot add to TVDB overrides.`,
+      `[Overrides] Anime movie "${event.name}" is missing TVDB and fallback IDs in ${getMediaServerLabel(event.serverType)}. Cannot add to TVDB overrides.`,
     );
   }
 
@@ -125,13 +126,13 @@ export const handleMissingAnimeMovieMapping = (
     notifiedAnimeCooldown.set(cooldownKey, now);
     sendNotification({
       title: `Missing Anime Movie Mapping: ${event.name}`,
-      body: `Movie: ${event.name}\nTVDB: ${tvdbId ?? 'Not found in Jellyfin'}\nTMDB: ${event.providerIds?.tmdb ?? 'None'}\nMissing: AniList${actionNotice}`,
+      body: `Movie: ${event.name}\nTVDB: ${tvdbId ?? `Not found in ${getMediaServerLabel(event.serverType)}`}\nTMDB: ${event.providerIds?.tmdb ?? 'None'}\nMissing: AniList${actionNotice}`,
     });
   }
 };
 
 export const checkAnimeMissingMappings = (
-  event: ReturnType<typeof normalizeJellyfinWebhook>,
+  event: NormalizedPlaybackEvent,
 ): void => {
   if (event.itemType === 'Episode') {
     if (event.seasonNumber === undefined || event.episodeNumber === undefined) {

@@ -18,6 +18,7 @@ export class BulkImportModalComponent {
   private destroyRef = inject(DestroyRef);
 
   isOpen = input<boolean>(false);
+  mediaServerLabel = input<string>('Jellyfin');
   close = output<void>();
   synced = output<void>();
 

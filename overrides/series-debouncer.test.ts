@@ -18,6 +18,8 @@ describe('Series Debouncer', () => {
   beforeEach(() => {
     clearSeriesSyncQueue();
     originalConfig = JSON.parse(JSON.stringify(appConfig));
+    appConfig.media_server = undefined;
+    appConfig.emby = undefined;
     appConfig.jellyfin = {
       url: 'http://mock-jf:8096',
       token: 'mock-token',
@@ -42,8 +44,9 @@ describe('Series Debouncer', () => {
   afterEach(() => {
     clearSeriesSyncQueue();
     resetSeriesSyncRunner();
-    // @ts-ignore
     appConfig.jellyfin = originalConfig.jellyfin;
+    appConfig.emby = originalConfig.emby;
+    appConfig.media_server = originalConfig.media_server;
   });
 
   test('getSeriesSyncKey should correctly prioritize TVDB ID over Jellyfin ID', () => {

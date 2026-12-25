@@ -15,6 +15,7 @@
       [isRetiring]="store.isRetiring()"
       [includePrivate]="store.includePrivate()"
       [filterCounts]="store.filterCounts()"
+      [mediaServerLabel]="store.mediaServerLabel()"
       (searchChange)="store.setSearch($event)"
       (filterChange)="store.setFilter($event)"
       (sortChange)="store.setSort($event)"
@@ -37,7 +38,7 @@
       <div class="empty-state">
         @if (totalShows === 0 && store.filterCounts().all === 0) {
           <p>
-            No anime catalog found. Click <strong>"🔄 Sync Library"</strong> to scan your Jellyfin anime libraries.
+            No anime catalog found. Click <strong>"🔄 Sync Library"</strong> to scan your {{ store.mediaServerLabel() }} anime libraries.
           </p>
         } @else if (store.currentFilter() === 'unmapped') {
           <p>🌸 No series are currently missing AniList mappings!</p>
@@ -74,6 +75,7 @@
               [isModified]="store.dirtyShowsSet().has(entry[0])"
               [isOpen]="store.allExpanded() || store.openCardsSet().has(entry[0])"
               [isSyncing]="store.syncingSeriesSet().has(entry[0])"
+              [mediaServerLabel]="store.mediaServerLabel()"
               (toggleOpen)="store.toggleCard(entry[0])"
               (syncSeries)="store.syncSeries($event)"
               (saveSeries)="store.saveShow($event)"
@@ -146,6 +148,7 @@
     @defer (when store.isBulkImportOpen()) {
       <app-bulk-import-modal
         [isOpen]="store.isBulkImportOpen()"
+        [mediaServerLabel]="store.mediaServerLabel()"
         (close)="store.setBulkImportOpen(false)"
         (synced)="store.loadData()"
       />

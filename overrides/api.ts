@@ -5,11 +5,13 @@ import {
   type RawShowOverride,
   type RawTvdbOverrides,
 } from '../anime/tvdb-overrides';
+import { getMediaServerClient } from '../media-server';
+import { getMediaServerConfig } from '../shared/config';
 import {
   loadCatalog,
   pruneSparseOverrides,
-  syncJellyfinCatalog,
-  syncJellyfinSeries,
+  syncMediaServerCatalog,
+  syncMediaServerSeries,
   type AnimeCatalog,
   type CatalogSyncOptions,
 } from './catalog';
@@ -123,12 +125,18 @@ export const handleGetOverrides = async (): Promise<Response> => {
     }
   }
 
+  const mediaClient = getMediaServerClient();
   return Response.json({
     filePath,
     catalog: catalogShows,
     overrides,
     official,
     lastUpdated: catalogData.lastUpdated,
+    mediaServer: {
+      type: mediaClient.type,
+      label: mediaClient.label,
+      configured: Boolean(getMediaServerConfig()),
+    },
   });
 };
 
@@ -207,13 +215,13 @@ export const handleSyncCatalog = async (req: Request): Promise<Response> => {
       autoMapSequentialOverrides: options?.autoMapSequentialOverrides !== false,
     };
 
-    const summary = await syncJellyfinCatalog(effectiveOptions);
+    const summary = await syncMediaServerCatalog(effectiveOptions);
     return Response.json({
       success: true,
       summary,
     });
   } catch (err) {
-    console.error('Error during Jellyfin catalog sync:', err);
+    console.error('Error during media server catalog sync:', err);
     return Response.json(
       { error: err instanceof Error ? err.message : String(err) },
       { status: 500 },
@@ -274,7 +282,7 @@ export const handleSyncSeries = async (req: Request): Promise<Response> => {
       return Response.json({ error: 'Missing tvdbId parameter' }, { status: 400 });
     }
 
-    const summary = await syncJellyfinSeries(body.tvdbId, {
+    const summary = await syncMediaServerSeries(body.tvdbId, {
       customCatalogPath: body.customCatalogPath,
       customOverridesPath: body.customOverridesPath,
       pruneDeletedOverrides: true,
@@ -335,7 +343,7 @@ export const handleSyncSeries = async (req: Request): Promise<Response> => {
       official: officialForShow,
     });
   } catch (err) {
-    console.error('Error syncing series from Jellyfin:', err);
+    console.error('Error syncing series from media server:', err);
     return Response.json(
       { error: err instanceof Error ? err.message : String(err) },
       { status: 500 },
