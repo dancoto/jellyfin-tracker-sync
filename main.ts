@@ -8,6 +8,7 @@ import {
   type MediaServerType,
   type RawMediaServerPayload,
 } from './media-server';
+import { getSingleShowFromDb } from './overrides/catalog-store';
 import { enqueueSeriesSync } from './overrides/series-debouncer';
 import { logger } from './shared/logger';
 import { getOrRefreshUserToken } from './simkl/auth';
@@ -52,8 +53,26 @@ export const handleWebhook = async (
     seriesProviderIds: event.seriesProviderIds,
   });
 
-  // 0. If itemType is missing on ItemAdded (can happen on some Emby library.new payloads), resolve via API
-  const isItemAdded = (event.notificationType ?? '').toLowerCase() === 'itemadded';
+  const normalizedType = (event.notificationType ?? '').toLowerCase();
+
+  // 0a. Handle test/system/non-actionable notifications cleanly (no user token or API lookup needed)
+  if (
+    normalizedType.startsWith('system.') ||
+    normalizedType === 'notificationtest' ||
+    normalizedType === 'test' ||
+    normalizedType === 'playbackpause' ||
+    normalizedType === 'playbackunpause'
+  ) {
+    logger.info(
+      `[Webhook] [${mediaClient.label}] Acknowledged non-scrobble event "${event.notificationType}".`,
+    );
+    return;
+  }
+
+  // 0b. If itemType is missing on ItemAdded (can happen on some Emby library.new payloads), resolve via API
+  const isItemAdded = normalizedType === 'itemadded';
+  const isItemRemoved = normalizedType === 'itemremoved';
+  const isLibraryEvent = isItemAdded || isItemRemoved;
   if (isItemAdded && event.itemType === 'Other' && event.itemId) {
     const itemMeta = await mediaClient.getItemById(event.itemId, [
       'ProviderIds',
@@ -121,28 +140,43 @@ export const handleWebhook = async (
   const isPrivate = (libraryName && isPrivateAnimeLibrary(libraryName)) || false;
   const isAnime = (libraryName && isAnimeLibrary(libraryName)) || checkIfAnimeFallback(event);
 
-  // 2. Handle ItemAdded: Continuous Sync (Server-level event, no user scrobbler token required)
-  if (isItemAdded) {
+  // 2. Handle ItemAdded / ItemRemoved: Continuous Sync (Server-level event, no user scrobbler token required)
+  if (isLibraryEvent) {
     // Only Episodes, Series, and Movies can be synced into the catalog.
     // Explicitly ignore Seasons, Folders, Collections, etc.
     if (event.itemType !== 'Episode' && event.itemType !== 'Series' && event.itemType !== 'Movie') {
       logger.debug(
-        `[Webhook] ItemAdded received for non-catalogable itemType "${event.itemType}" ("${event.name}"). Skipping continuous sync.`,
+        `[Webhook] ${event.notificationType} received for non-catalogable itemType "${event.itemType}" ("${event.name}"). Skipping continuous sync.`,
       );
       return;
     }
 
-    if (isAnime) {
-      const tvdbId =
-        event.itemType === 'Movie'
-          ? event.providerIds.tvdb
-          : (event.seriesProviderIds.tvdb ??
-            (event.itemType === 'Series' ? event.providerIds.tvdb : undefined));
-      const serverSeriesId = event.itemType === 'Episode' ? event.seriesId : event.itemId;
-      const seriesTitle = event.seriesName ?? event.name;
+    const tvdbId =
+      event.itemType === 'Movie'
+        ? event.providerIds.tvdb
+        : (event.seriesProviderIds.tvdb ??
+          (event.itemType === 'Series' ? event.providerIds.tvdb : undefined));
+    const serverSeriesId = event.itemType === 'Episode' ? event.seriesId : event.itemId;
+    const seriesTitle = event.seriesName ?? event.name;
 
+    // For ItemRemoved, library lookup may fail if the item was already removed from the media server,
+    // so also match if the show is already tracked in our anime catalog DB.
+    const isTrackedInCatalog =
+      isItemRemoved &&
+      Boolean(
+        (tvdbId && getSingleShowFromDb(tvdbId, options?.customCatalogPath)) ||
+          (event.seriesProviderIds.tmdb &&
+            getSingleShowFromDb(
+              `tmdb-${event.seriesProviderIds.tmdb}`,
+              options?.customCatalogPath,
+            )) ||
+          (event.providerIds.tmdb &&
+            getSingleShowFromDb(`tmdb-${event.providerIds.tmdb}`, options?.customCatalogPath)),
+      );
+
+    if (isAnime || isTrackedInCatalog) {
       logger.info(
-        `[Webhook] ItemAdded received for anime ${event.itemType} "${seriesTitle}" (TVDB: ${tvdbId ?? 'unknown'}, ${mediaClient.label} ID: ${serverSeriesId ?? 'unknown'}). Queuing series sync...`,
+        `[Webhook] ${event.notificationType} received for anime ${event.itemType} "${seriesTitle}" (TVDB: ${tvdbId ?? 'unknown'}, ${mediaClient.label} ID: ${serverSeriesId ?? 'unknown'}). Queuing series sync...`,
       );
 
       enqueueSeriesSync({
@@ -157,7 +191,7 @@ export const handleWebhook = async (
       });
     } else {
       logger.debug(
-        `[Webhook] ItemAdded received for non-anime item "${event.seriesName ?? event.name}" in library "${libraryName}". Skipping continuous sync.`,
+        `[Webhook] ${event.notificationType} received for non-anime item "${seriesTitle}" in library "${libraryName}". Skipping continuous sync.`,
       );
     }
     return;

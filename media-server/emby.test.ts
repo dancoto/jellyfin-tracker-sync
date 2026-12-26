@@ -487,6 +487,47 @@ describe('Emby Media Server Adapter', () => {
       expect(simklBody.anime[0].episodes[0].number).toBe(1);
     });
 
+    test('handleWebhook acknowledges system.notificationtest cleanly without API calls or user token', async () => {
+      await handleWebhook(
+        {
+          Event: 'system.notificationtest',
+          Title: 'Test Notification',
+        },
+        { source: 'emby' },
+      );
+
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test('handleWebhook queues continuous series sync on Emby library.deleted event without user token', async () => {
+      const syncRunnerMock = mock(async (tvdbId: string) => ({
+        tvdbId,
+        title: 'Attack on Titan',
+        deleted: false,
+        totalEpisodes: 0,
+        prunedOverridesCount: 1,
+      }));
+      setSeriesSyncRunner(syncRunnerMock);
+
+      await handleWebhook(
+        {
+          Event: 'library.deleted',
+          Item: {
+            Id: '311826',
+            Name: 'S01E01 - To You, in 2000 Years',
+            SeriesName: 'Attack on Titan',
+            SeriesId: '311817',
+          },
+        },
+        { source: 'emby', debounceMs: 500 },
+      );
+
+      expect(getPendingSeriesSyncCount()).toBe(1);
+      await flushAllPendingSeriesSync();
+      expect(syncRunnerMock).toHaveBeenCalledTimes(1);
+      expect(syncRunnerMock.mock.calls[0]?.[0]).toBe('267440');
+    });
+
     test('handleWebhook queues continuous series sync on Emby library.new event', async () => {
       const syncRunnerMock = mock(async (tvdbId: string) => ({
         tvdbId,
