@@ -105,12 +105,8 @@ export const normalizeEmbyWebhook = (payload: RawEmbyPayload): NormalizedPlaybac
     itemType = 'Series';
   } else if (rawItemType === 'season') {
     itemType = 'Season';
-  } else if (
-    (rawEvent === 'library.new' || rawEvent === 'library.deleted') &&
-    item.SeriesId !== undefined &&
-    item.SeriesId !== null
-  ) {
-    // Some Emby versions omit Item.Type on library.new/library.deleted episode payloads while including SeriesId
+  } else if (rawEvent === 'library.new' && item.SeriesId !== undefined && item.SeriesId !== null) {
+    // Some Emby versions omit Item.Type on library.new episode payloads while including SeriesId
     itemType = 'Episode';
   }
 

@@ -499,16 +499,7 @@ describe('Emby Media Server Adapter', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    test('handleWebhook queues continuous series sync on Emby library.deleted event without user token', async () => {
-      const syncRunnerMock = mock(async (tvdbId: string) => ({
-        tvdbId,
-        title: 'Attack on Titan',
-        deleted: false,
-        totalEpisodes: 0,
-        prunedOverridesCount: 1,
-      }));
-      setSeriesSyncRunner(syncRunnerMock);
-
+    test('handleWebhook ignores Emby library.deleted cleanly without API calls or series sync', async () => {
       await handleWebhook(
         {
           Event: 'library.deleted',
@@ -519,13 +510,11 @@ describe('Emby Media Server Adapter', () => {
             SeriesId: '311817',
           },
         },
-        { source: 'emby', debounceMs: 500 },
+        { source: 'emby' },
       );
 
-      expect(getPendingSeriesSyncCount()).toBe(1);
-      await flushAllPendingSeriesSync();
-      expect(syncRunnerMock).toHaveBeenCalledTimes(1);
-      expect(syncRunnerMock.mock.calls[0]?.[0]).toBe('267440');
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(getPendingSeriesSyncCount()).toBe(0);
     });
 
     test('handleWebhook queues continuous series sync on Emby library.new event', async () => {
