@@ -21,6 +21,8 @@ describe('Jellyfin Anime Catalog & Sparse Overrides Pruner', () => {
     tempCatalogPath = `/tmp/test-catalog-${Date.now()}-${Math.random().toString(36).slice(2)}.json`;
     originalConfig = JSON.parse(JSON.stringify(appConfig));
     originalFetch = globalThis.fetch;
+    appConfig.media_server = undefined;
+    appConfig.emby = undefined;
     appConfig.jellyfin = {
       url: 'http://jellyfin-mock:8096',
       token: 'mock-jf-token',
@@ -153,6 +155,8 @@ describe('Jellyfin Anime Catalog & Sparse Overrides Pruner', () => {
   afterEach(() => {
     globalThis.fetch = originalFetch;
     appConfig.jellyfin = originalConfig.jellyfin;
+    appConfig.emby = originalConfig.emby;
+    appConfig.media_server = originalConfig.media_server;
     if (existsSync(tempCatalogPath)) {
       unlinkSync(tempCatalogPath);
     }

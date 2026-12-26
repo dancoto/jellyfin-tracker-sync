@@ -25,6 +25,8 @@ describe('Main Webhook Handler', () => {
     defaultAnimeResolver.setTvdbOverridesPath(tempOverridesPath);
     clearNotificationCooldowns();
     originalConfig = JSON.parse(JSON.stringify(appConfig));
+    appConfig.media_server = undefined;
+    appConfig.emby = undefined;
     appConfig.jellyfin = { url: 'http://jellyfin-mock:8096', token: 'mock-jf-token' };
     appConfig.simkl = {
       app_name: 'mock-simkl-app',

@@ -1,5 +1,23 @@
 import { resolve } from 'path';
 
+export type MediaServerType = 'jellyfin' | 'emby';
+
+export interface MediaServerBaseConfig {
+  url: string;
+  token: string;
+  excluded_libraries?: string[];
+  anime_libraries?: string[];
+  private_anime_libraries?: string[];
+  continuous_sync?: {
+    enabled?: boolean;
+    debounce_ms?: number;
+  };
+}
+
+export interface MediaServerConfig extends MediaServerBaseConfig {
+  type: MediaServerType;
+}
+
 export type UserTokenEntry =
   | string
   | {
@@ -18,17 +36,9 @@ export interface AniListConfig {
 }
 
 export type Config = {
-  jellyfin?: {
-    url: string;
-    token: string;
-    excluded_libraries?: string[];
-    anime_libraries?: string[];
-    private_anime_libraries?: string[];
-    continuous_sync?: {
-      enabled?: boolean;
-      debounce_ms?: number;
-    };
-  };
+  media_server?: MediaServerConfig;
+  jellyfin?: MediaServerBaseConfig;
+  emby?: MediaServerBaseConfig;
   simkl: {
     app_name: string;
     client_id: string;
@@ -52,14 +62,34 @@ const deployedConfigPath = '/config/config.toml'; // config file when deployed t
 const localConfig = Bun.file(localConfigPath);
 const deployedConfig = Bun.file(deployedConfigPath);
 
-function validateConfig(config: any): asserts config is Config {
+export function validateConfig(config: any): asserts config is Config {
   if (!config || typeof config !== 'object') {
     throw new Error('Config is not a valid object.');
+  }
+
+  if (config.media_server) {
+    const validTypes: MediaServerType[] = ['jellyfin', 'emby'];
+    const serverType = String(config.media_server.type ?? '').toLowerCase();
+    if (!validTypes.includes(serverType as MediaServerType)) {
+      throw new Error(
+        `Optional "media_server" block has invalid or missing "type" ("${config.media_server.type ?? ''}"). Allowed values: jellyfin, emby.`,
+      );
+    }
+    config.media_server.type = serverType as MediaServerType;
+    if (!config.media_server.url || !config.media_server.token) {
+      throw new Error('Optional "media_server" block is present but missing "url" or "token".');
+    }
   }
 
   if (config.jellyfin) {
     if (!config.jellyfin.url || !config.jellyfin.token) {
       throw new Error('Optional "jellyfin" block is present but missing "url" or "token".');
+    }
+  }
+
+  if (config.emby) {
+    if (!config.emby.url || !config.emby.token) {
+      throw new Error('Optional "emby" block is present but missing "url" or "token".');
     }
   }
 
@@ -96,6 +126,36 @@ function validateConfig(config: any): asserts config is Config {
     }
   }
 }
+
+/**
+ * Resolves the active media server configuration.
+ * Precedence: [media_server] > [emby] > [jellyfin].
+ */
+export const getMediaServerConfig = (config: Config = appConfig): MediaServerConfig | null => {
+  if (config?.media_server?.url && config?.media_server?.token) {
+    return {
+      ...config.media_server,
+      type: (config.media_server.type || 'jellyfin') as MediaServerType,
+    };
+  }
+  if (config?.emby?.url && config?.emby?.token) {
+    return {
+      ...config.emby,
+      type: 'emby',
+    };
+  }
+  if (config?.jellyfin?.url && config?.jellyfin?.token) {
+    return {
+      ...config.jellyfin,
+      type: 'jellyfin',
+    };
+  }
+  return null;
+};
+
+export const getMediaServerLabel = (type?: MediaServerType | null): string => {
+  return type === 'emby' ? 'Emby' : 'Jellyfin';
+};
 
 try {
   let targetPath: string | null = null;

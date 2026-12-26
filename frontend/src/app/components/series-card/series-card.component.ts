@@ -57,6 +57,7 @@ export class SeriesCardComponent {
   isModified = input<boolean>(false);
   isOpen = input<boolean>(false);
   isSyncing = input<boolean>(false);
+  mediaServerLabel = input<string>('Jellyfin');
 
   toggleOpen = output<void>();
   syncSeries = output<string>();

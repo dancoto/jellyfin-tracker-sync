@@ -30,9 +30,17 @@ export interface ServiceAuthConfig {
   redirectUri?: string;
 }
 
+export interface MediaServerInfo {
+  type: 'jellyfin' | 'emby';
+  label: string;
+  configured: boolean;
+}
+
 export interface UsersApiResponse {
   simkl: ServiceAuthConfig;
   anilist: ServiceAuthConfig;
+  mediaServer?: MediaServerInfo;
+  mediaServerUsers?: { id?: string; name: string }[];
   jellyfinUsers?: { id?: string; name: string }[];
   users: UserStatus[];
 }
@@ -149,6 +157,7 @@ export interface OverridesApiResponse {
   official?: OfficialMappingsMap;
   lastUpdated?: string;
   summary?: OverridesSummary;
+  mediaServer?: MediaServerInfo;
 }
 
 export interface SeriesSyncResult {

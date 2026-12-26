@@ -1,4 +1,4 @@
-import { defaultJellyfinClient, type normalizeJellyfinWebhook } from '../jellyfin';
+import { getMediaServerClient, type NormalizedPlaybackEvent } from '../media-server';
 import { logger } from '../shared/logger';
 import { enqueueScrobble } from '../simkl/batcher';
 
@@ -7,14 +7,15 @@ export interface StandardScrobbleOptions {
 }
 
 export const enqueueStandardMovie = async (
-  event: ReturnType<typeof normalizeJellyfinWebhook>,
+  event: NormalizedPlaybackEvent,
   userToken: string,
   options?: StandardScrobbleOptions,
 ): Promise<void> => {
+  const mediaClient = getMediaServerClient(event.serverType);
   let providerIds = { ...event.providerIds };
   if (!providerIds.tmdb && !providerIds.imdb && !providerIds.tvdb && event.itemId) {
-    logger.debug(`Querying movie provider IDs from Jellyfin API for ${event.itemId}...`);
-    const fetched = await defaultJellyfinClient.getSeriesProviderIds(event.itemId);
+    logger.debug(`Querying movie provider IDs from ${mediaClient.label} API for ${event.itemId}...`);
+    const fetched = await mediaClient.getSeriesProviderIds(event.itemId);
     if (fetched) {
       providerIds = { ...providerIds, ...fetched };
       event.providerIds = providerIds;
@@ -41,11 +42,12 @@ export const enqueueStandardMovie = async (
 };
 
 export const enqueueStandardEpisode = async (
-  event: ReturnType<typeof normalizeJellyfinWebhook>,
+  event: NormalizedPlaybackEvent,
   userToken: string,
   episodeNumber: number,
   options?: StandardScrobbleOptions,
 ): Promise<void> => {
+  const mediaClient = getMediaServerClient(event.serverType);
   let seriesProviderIds = { ...event.seriesProviderIds };
   if (
     !seriesProviderIds.tvdb &&
@@ -54,9 +56,9 @@ export const enqueueStandardEpisode = async (
     event.seriesId
   ) {
     logger.debug(
-      `Querying standard series provider IDs from Jellyfin API for ${event.seriesId}...`,
+      `Querying standard series provider IDs from ${mediaClient.label} API for ${event.seriesId}...`,
     );
-    const fetched = await defaultJellyfinClient.getSeriesProviderIds(event.seriesId);
+    const fetched = await mediaClient.getSeriesProviderIds(event.seriesId);
     if (fetched) {
       seriesProviderIds = { ...seriesProviderIds, ...fetched };
     }
@@ -88,7 +90,7 @@ export const enqueueStandardEpisode = async (
 };
 
 export const processStandardScrobble = async (
-  event: ReturnType<typeof normalizeJellyfinWebhook>,
+  event: NormalizedPlaybackEvent,
   simklToken: string | null,
   options?: StandardScrobbleOptions,
 ): Promise<void> => {

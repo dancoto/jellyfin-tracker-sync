@@ -7,6 +7,9 @@ describe('Web Auth Endpoints', () => {
 
   beforeEach(() => {
     originalConfig = JSON.parse(JSON.stringify(appConfig));
+    appConfig.media_server = undefined;
+    appConfig.emby = undefined;
+    appConfig.jellyfin = { url: 'http://jellyfin-mock:8096', token: 'mock-jf-token' };
     appConfig.simkl.client_id = 'mock-client-id';
     appConfig.simkl.client_secret = 'mock-client-secret';
     appConfig.simkl.redirect_uri = 'http://localhost:3000/auth/callback';

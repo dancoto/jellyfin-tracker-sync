@@ -37,6 +37,7 @@ export class ControlsBarComponent {
   isSyncing = input<boolean>(false);
   isRetiring = input<boolean>(false);
   includePrivate = model<boolean>(false);
+  mediaServerLabel = input<string>('Jellyfin');
   filterCounts = input<{
     all: number;
     unmapped: number;

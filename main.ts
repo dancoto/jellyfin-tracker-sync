@@ -1,12 +1,13 @@
 import { getAniListUserToken } from './anilist/auth';
 import {
-  defaultJellyfinClient,
+  getMediaServerClient,
   isAnimeLibrary,
   isExcludedLibrary,
   isPrivateAnimeLibrary,
-  normalizeJellyfinWebhook,
-  type RawJellyfinPayload,
-} from './jellyfin';
+  normalizeWebhookPayload,
+  type MediaServerType,
+  type RawMediaServerPayload,
+} from './media-server';
 import { enqueueSeriesSync } from './overrides/series-debouncer';
 import { logger } from './shared/logger';
 import { getOrRefreshUserToken } from './simkl/auth';
@@ -14,20 +15,31 @@ import { checkAnimeMissingMappings } from './webhook/alerts';
 import { checkIfAnimeFallback, processAnimeScrobble } from './webhook/anime-pipeline';
 import { processStandardScrobble } from './webhook/standard-pipeline';
 
-export { checkAnimeMissingMappings, clearNotificationCooldowns, notifiedAnimeCooldown } from './webhook/alerts';
+export {
+  checkAnimeMissingMappings,
+  clearNotificationCooldowns,
+  notifiedAnimeCooldown,
+} from './webhook/alerts';
 
 export const handleWebhook = async (
-  rawPayload: RawJellyfinPayload,
-  options?: { debounceMs?: number; customCatalogPath?: string; customOverridesPath?: string },
+  rawPayload: RawMediaServerPayload,
+  options?: {
+    source?: MediaServerType;
+    debounceMs?: number;
+    customCatalogPath?: string;
+    customOverridesPath?: string;
+  },
 ) => {
-  const event = normalizeJellyfinWebhook(rawPayload);
+  const event = normalizeWebhookPayload(rawPayload, options?.source);
+  const mediaClient = getMediaServerClient(options?.source ?? event.serverType);
 
   logger.info(
-    `[Webhook] Received "${event.notificationType}" for user "${event.username || 'unknown'}": ${event.seriesName ? `${event.seriesName} - ` : ''}${event.name} (Progress: ${Math.round(event.progressPercentage)}%)`,
+    `[Webhook] [${mediaClient.label}] Received "${event.notificationType}" for user "${event.username || 'unknown'}": ${event.seriesName ? `${event.seriesName} - ` : ''}${event.name} (Progress: ${Math.round(event.progressPercentage)}%)`,
   );
   logger.debug('[Webhook] Raw payload keys:', Object.keys(rawPayload));
   logger.debug('[Webhook] Full payload:', JSON.stringify(rawPayload, null, 2));
   logger.debug('[Webhook] Normalized event:', {
+    serverType: event.serverType,
     notificationType: event.notificationType,
     username: event.username,
     itemType: event.itemType,
@@ -40,11 +52,56 @@ export const handleWebhook = async (
     seriesProviderIds: event.seriesProviderIds,
   });
 
+  const normalizedType = (event.notificationType ?? '').toLowerCase();
+
+  // 0a. Handle test/system/non-actionable notifications cleanly (no user token or API lookup needed)
+  if (
+    normalizedType.startsWith('system.') ||
+    normalizedType === 'notificationtest' ||
+    normalizedType === 'test' ||
+    normalizedType === 'playbackpause' ||
+    normalizedType === 'playbackunpause' ||
+    normalizedType === 'itemremoved'
+  ) {
+    logger.info(
+      `[Webhook] [${mediaClient.label}] Acknowledged non-scrobble event "${event.notificationType}".`,
+    );
+    return;
+  }
+
+  // 0b. If itemType is missing on ItemAdded (can happen on some Emby library.new payloads), resolve via API
+  const isItemAdded = normalizedType === 'itemadded';
+  if (isItemAdded && event.itemType === 'Other' && event.itemId) {
+    const itemMeta = await mediaClient.getItemById(event.itemId, [
+      'ProviderIds',
+      'Type',
+      'SeriesId',
+      'SeriesName',
+    ]);
+    const resolvedType = (itemMeta?.Type ?? '').toLowerCase();
+    if (resolvedType === 'episode') event.itemType = 'Episode';
+    else if (resolvedType === 'movie') event.itemType = 'Movie';
+    else if (resolvedType === 'series') event.itemType = 'Series';
+    else if (resolvedType === 'season') event.itemType = 'Season';
+
+    if (itemMeta?.SeriesId && !event.seriesId) event.seriesId = itemMeta.SeriesId;
+    if (itemMeta?.SeriesName && !event.seriesName) event.seriesName = itemMeta.SeriesName;
+    if (itemMeta?.ProviderIds) {
+      for (const [k, v] of Object.entries(itemMeta.ProviderIds)) {
+        if (v && !event.providerIds[k.toLowerCase()]) {
+          event.providerIds[k.toLowerCase()] = String(v);
+        }
+      }
+      if (event.itemType === 'Series') {
+        event.seriesProviderIds = { ...event.providerIds, ...event.seriesProviderIds };
+      }
+    }
+  }
+
   // 1. Determine library name and ensure provider IDs are loaded before anime fallback check
   let libraryName = event.libraryName;
   if (!libraryName || libraryName.toLowerCase() === 'root') {
-    libraryName =
-      (await defaultJellyfinClient.getLibraryName(event.seriesId ?? event.itemId)) ?? undefined;
+    libraryName = (await mediaClient.getLibraryName(event.seriesId ?? event.itemId)) ?? undefined;
   }
 
   // 1b. Explicitly exclude libraries configured/defaulted to be excluded from sync
@@ -55,23 +112,23 @@ export const handleWebhook = async (
     return;
   }
 
-  // Pre-fetch provider IDs from Jellyfin API if missing from webhook body
+  // Pre-fetch provider IDs from Media Server API if missing from webhook body
   if (
     (event.itemType === 'Episode' || event.itemType === 'Series') &&
     (event.seriesId || event.itemId)
   ) {
     const targetId = event.itemType === 'Episode' ? event.seriesId! : event.itemId!;
     if (!event.seriesProviderIds.tvdb && !event.seriesProviderIds.tmdb) {
-      logger.debug(`Querying series provider IDs from Jellyfin API for ${targetId}...`);
-      const fetched = await defaultJellyfinClient.getSeriesProviderIds(targetId);
+      logger.debug(`Querying series provider IDs from ${mediaClient.label} API for ${targetId}...`);
+      const fetched = await mediaClient.getSeriesProviderIds(targetId);
       if (fetched) {
         event.seriesProviderIds = { ...event.seriesProviderIds, ...fetched };
       }
     }
   } else if (event.itemType === 'Movie' && event.itemId) {
     if (!event.providerIds.tmdb && !event.providerIds.imdb && !event.providerIds.tvdb) {
-      logger.debug(`Querying movie provider IDs from Jellyfin API for ${event.itemId}...`);
-      const fetched = await defaultJellyfinClient.getSeriesProviderIds(event.itemId);
+      logger.debug(`Querying movie provider IDs from ${mediaClient.label} API for ${event.itemId}...`);
+      const fetched = await mediaClient.getSeriesProviderIds(event.itemId);
       if (fetched) {
         event.providerIds = { ...event.providerIds, ...fetched };
       }
@@ -82,7 +139,6 @@ export const handleWebhook = async (
   const isAnime = (libraryName && isAnimeLibrary(libraryName)) || checkIfAnimeFallback(event);
 
   // 2. Handle ItemAdded: Continuous Sync (Server-level event, no user scrobbler token required)
-  const isItemAdded = (event.notificationType ?? '').toLowerCase() === 'itemadded';
   if (isItemAdded) {
     // Only Episodes, Series, and Movies can be synced into the catalog.
     // Explicitly ignore Seasons, Folders, Collections, etc.
@@ -97,18 +153,18 @@ export const handleWebhook = async (
       const tvdbId =
         event.itemType === 'Movie'
           ? event.providerIds.tvdb
-          : (event.seriesProviderIds.tvdb ?? (event.itemType === 'Series' ? event.providerIds.tvdb : undefined));
-      const jellyfinSeriesId =
-        event.itemType === 'Episode' ? event.seriesId : event.itemId;
+          : (event.seriesProviderIds.tvdb ??
+            (event.itemType === 'Series' ? event.providerIds.tvdb : undefined));
+      const serverSeriesId = event.itemType === 'Episode' ? event.seriesId : event.itemId;
       const seriesTitle = event.seriesName ?? event.name;
 
       logger.info(
-        `[Webhook] ItemAdded received for anime ${event.itemType} "${seriesTitle}" (TVDB: ${tvdbId ?? 'unknown'}, JF ID: ${jellyfinSeriesId ?? 'unknown'}). Queuing series sync...`,
+        `[Webhook] ItemAdded received for anime ${event.itemType} "${seriesTitle}" (TVDB: ${tvdbId ?? 'unknown'}, ${mediaClient.label} ID: ${serverSeriesId ?? 'unknown'}). Queuing series sync...`,
       );
 
       enqueueSeriesSync({
         tvdbId,
-        jellyfinSeriesId,
+        jellyfinSeriesId: serverSeriesId,
         seriesName: seriesTitle,
         itemType: event.itemType,
         libraryName,

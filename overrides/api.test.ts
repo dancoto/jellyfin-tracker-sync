@@ -8,6 +8,7 @@ import {
   handleSaveOverrides,
   handleSyncCatalog,
   handleSyncSeries,
+  mergeOrphanedOverridesIntoCatalog,
 } from './api';
 
 describe('Overrides Web Endpoints', () => {
@@ -170,6 +171,57 @@ describe('Overrides Web Endpoints', () => {
         unlinkSync(tempOverridesPath);
       }
     }
+  });
+
+  test('mergeOrphanedOverridesIntoCatalog preserves isPrivate via TMDB, title, or explicit flag', () => {
+    const catalogShows: any = {
+      'tmdb-87902': {
+        tvdbId: 'tmdb-87902',
+        title: 'Cool Devices',
+        tmdbId: '87902',
+        isPrivate: true,
+        libraryName: 'Other Anime',
+        seasons: {},
+      },
+      '446308': {
+        tvdbId: '446308',
+        title: 'Private Show',
+        tmdbId: '125566',
+        isPrivate: true,
+        libraryName: 'Other Anime',
+        seasons: {},
+      },
+    };
+
+    const overrides: any = {
+      '469922': {
+        title: 'Cool Devices',
+        seasons: { '1': { episodes: { '1': { anilistId: 1339 } } } },
+      },
+      'tmdb-125566': {
+        title: 'Different Title',
+        seasons: { '1': { episodes: { '1': { anilistId: 5316 } } } },
+      },
+      '999999': {
+        title: 'Offline Private Show',
+        isPrivate: true,
+        seasons: { '1': { episodes: { '1': { anilistId: 777 } } } },
+      },
+    };
+
+    mergeOrphanedOverridesIntoCatalog(catalogShows, overrides);
+
+    // Matched by title to private Emby catalog entry
+    expect(catalogShows['469922']?.isPrivate).toBe(true);
+    expect(catalogShows['469922']?.libraryName).toBe('Other Anime');
+    expect(catalogShows['469922']?.tmdbId).toBe('87902');
+
+    // Matched by TMDB ID to private Emby catalog entry
+    expect(catalogShows['tmdb-125566']?.isPrivate).toBe(true);
+    expect(catalogShows['tmdb-125566']?.libraryName).toBe('Other Anime');
+
+    // Preserved via explicit isPrivate flag even when absent from catalog
+    expect(catalogShows['999999']?.isPrivate).toBe(true);
   });
 
   test('handleSyncSeries should reject missing tvdbId with 400', async () => {

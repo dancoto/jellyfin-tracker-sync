@@ -37,7 +37,10 @@ export const AuthStore = signalStore(
       resolveTargetUsername(store.selectedUser(), store.customUsername())
     );
     const users = computed(() => store.data()?.users ?? []);
-    const jellyfinUsers = computed(() => store.data()?.jellyfinUsers ?? []);
+    const jellyfinUsers = computed(
+      () => store.data()?.mediaServerUsers ?? store.data()?.jellyfinUsers ?? []
+    );
+    const mediaServerLabel = computed(() => store.data()?.mediaServer?.label ?? 'Jellyfin');
     const simklConfig = computed(() => store.data()?.simkl);
     const anilistConfig = computed(() => store.data()?.anilist);
 
@@ -48,6 +51,7 @@ export const AuthStore = signalStore(
       targetUsername,
       users,
       jellyfinUsers,
+      mediaServerLabel,
       simklConfig,
       anilistConfig,
       refreshingUsersSet,

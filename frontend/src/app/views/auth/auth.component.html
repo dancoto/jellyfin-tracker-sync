@@ -153,19 +153,19 @@
     <!-- Connect User Card -->
     <mat-card appearance="outlined" class="connect-user-card">
       <mat-card-header class="card-header">
-        <mat-card-title class="card-title">🔗 Connect a Jellyfin User</mat-card-title>
-        <mat-card-subtitle class="subtitle">Quickly link any Jellyfin account or enter a custom username to authorize with Simkl or AniList.</mat-card-subtitle>
+        <mat-card-title class="card-title">🔗 Connect a {{ store.mediaServerLabel() }} User</mat-card-title>
+        <mat-card-subtitle class="subtitle">Quickly link any {{ store.mediaServerLabel() }} account or enter a custom username to authorize with Simkl or AniList.</mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
         <form class="connect-form" (submit)="$event.preventDefault()">
           <div class="form-row">
             <mat-form-field appearance="outline" subscriptSizing="dynamic" class="flex-1">
-              <mat-label>Select Jellyfin User</mat-label>
+              <mat-label>Select {{ store.mediaServerLabel() }} User</mat-label>
               <mat-select
                 [value]="store.selectedUser()"
                 (selectionChange)="onUserSelect($event.value)"
               >
-                @for (u of data.jellyfinUsers; track u.id || u.name) {
+                @for (u of store.jellyfinUsers(); track u.id || u.name) {
                   <mat-option [value]="u.name">{{ u.name }}</mat-option>
                 }
                 <mat-option value="__custom__">✎ Enter custom username...</mat-option>
@@ -216,8 +216,8 @@
     <!-- Users Table Card -->
     <mat-card appearance="outlined" class="users-card">
       <mat-card-header class="card-header">
-        <mat-card-title class="card-title">Jellyfin Users & Tracker Authentication</mat-card-title>
-        <mat-card-subtitle class="subtitle">Authenticate each Jellyfin user with their respective Simkl and AniList accounts.</mat-card-subtitle>
+        <mat-card-title class="card-title">{{ store.mediaServerLabel() }} Users & Tracker Authentication</mat-card-title>
+        <mat-card-subtitle class="subtitle">Authenticate each {{ store.mediaServerLabel() }} user with their respective Simkl and AniList accounts.</mat-card-subtitle>
         <button
           mat-stroked-button
           class="refresh-btn"
@@ -236,14 +236,14 @@
       <mat-card-content>
         @if (data.users.length === 0) {
           <div class="empty-state">
-            <p>No Jellyfin users found or unable to connect to Jellyfin server. Connect one above!</p>
+            <p>No {{ store.mediaServerLabel() }} users found or unable to connect to {{ store.mediaServerLabel() }} server. Connect one above!</p>
           </div>
         } @else {
           <div class="table-wrap">
             <table class="users-table">
               <thead>
                 <tr>
-                  <th scope="col">Jellyfin User</th>
+                  <th scope="col">{{ store.mediaServerLabel() }} User</th>
                   <th scope="col">Simkl Status</th>
                   <th scope="col">AniList Status</th>
                   <th scope="col">Actions</th>
@@ -369,7 +369,7 @@
   } @else if (store.isLoading()) {
     <div class="loading-state">
       <mat-progress-spinner diameter="40" mode="indeterminate"></mat-progress-spinner>
-      <p>Querying Jellyfin API and validating tracker tokens...</p>
+      <p>Querying {{ store.mediaServerLabel() }} API and validating tracker tokens...</p>
     </div>
   } @else if (store.error()) {
     <div class="empty-state">
