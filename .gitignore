@@ -29,6 +29,9 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 .cache
 data/
 mapping-overrides*.json
+*.db
+*.db-shm
+*.db-wal
 *.tsbuildinfo
 
 # IntelliJ based IDEs

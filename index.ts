@@ -134,6 +134,7 @@ const handleShutdown = async (signal: string) => {
     await flushAllQueues();
     await flushAllAniListQueues();
     await flushAllPendingSeriesSync();
+    defaultAnimeResolver.close();
     closeCatalogDb();
   } catch (err) {
     console.error('Error flushing queues during shutdown:', err);

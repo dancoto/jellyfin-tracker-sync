@@ -13,7 +13,107 @@ export interface AnimeListEntry {
   }>;
 }
 
-export class AnimeListIndex {
+export interface AnimeListLookup {
+  getEntriesForShow(seriesKey: string): AnimeListEntry[] | null;
+  placeSeason(siblings: AnimeListEntry[], seasonNumber: number): AnimeSeasonSegment[];
+  placeSpecial(
+    siblings: AnimeListEntry[],
+    episodeNumber: number,
+  ): { animeId: string; episodeNumber: number; kind: EpisodeKind } | null;
+  resolveMovie(
+    tmdbId?: string,
+    imdbId?: string,
+    tvdbId?: string,
+  ): { animeId: string; episodeNumber: number } | null;
+}
+
+export const placeAnimeListSeason = (
+  siblings: AnimeListEntry[],
+  seasonNumber: number,
+): AnimeSeasonSegment[] => {
+  if (seasonNumber < 1 || siblings.length === 0) {
+    return [];
+  }
+
+  const segments: AnimeSeasonSegment[] = [];
+
+  for (const entry of siblings) {
+    if (entry.defaultTvdbSeason === seasonNumber) {
+      // Episode offset: if offset is e.g. 12, then TVDB episode 13 = AniDB episode 1
+      const firstEpisodeNumber = entry.episodeOffset + 1;
+      segments.push({
+        animeId: entry.animeId,
+        firstEpisodeNumber,
+        episodeCount: 0, // open-ended until next entry or season end
+        firstEpisodeInEntry: 1,
+        kind: 'regular',
+      });
+    }
+  }
+
+  return orderSegments(segments);
+};
+
+export const placeAnimeListSpecial = (
+  siblings: AnimeListEntry[],
+  episodeNumber: number,
+): { animeId: string; episodeNumber: number; kind: EpisodeKind } | null => {
+  for (const entry of siblings) {
+    for (const map of entry.mappings) {
+      if (map.tvdbSeason === 0) {
+        const kind: EpisodeKind = map.anidbSeason === 0 ? 'special' : 'regular';
+        // If range is specified, e.g. ;1-4;
+        if (map.range) {
+          const clean = map.range.replace(/^;|;$/g, '');
+          const parts = clean.split('-');
+          const start = parseInt(parts[0] ?? '', 10);
+          const end = parts.length > 1 ? parseInt(parts[1] ?? '', 10) : start;
+
+          if (Number.isInteger(start) && Number.isInteger(end)) {
+            if (episodeNumber >= start && episodeNumber <= end) {
+              const epInEntry = episodeNumber - start + 1;
+              return {
+                animeId: entry.animeId,
+                episodeNumber: epInEntry,
+                kind,
+              };
+            }
+          }
+        } else {
+          return {
+            animeId: entry.animeId,
+            episodeNumber,
+            kind,
+          };
+        }
+      }
+    }
+  }
+
+  // Check defaultTvdbSeason === 0 entries
+  const zeroSeasonEntries = siblings
+    .filter((e) => e.defaultTvdbSeason === 0)
+    .sort((a, b) => a.episodeOffset - b.episodeOffset);
+
+  for (let i = 0; i < zeroSeasonEntries.length; i++) {
+    const entry = zeroSeasonEntries[i]!;
+    const nextEntry = zeroSeasonEntries[i + 1];
+    const start = entry.episodeOffset + 1;
+    const end = nextEntry ? nextEntry.episodeOffset : Number.MAX_SAFE_INTEGER;
+
+    if (episodeNumber >= start && episodeNumber <= end) {
+      return {
+        animeId: entry.animeId,
+        episodeNumber: episodeNumber - entry.episodeOffset,
+        kind: 'regular',
+      };
+    }
+  }
+
+  return null;
+};
+
+export class AnimeListIndex implements AnimeListLookup {
   public readonly entriesByTvdb: Map<string, AnimeListEntry[]> = new Map();
   public readonly entriesByAnimeId: Map<string, AnimeListEntry> = new Map();
   public readonly moviesByKey: Map<string, { animeId: string; episodeNumber: number }> = new Map();
@@ -104,86 +204,14 @@ export class AnimeListIndex {
   }
 
   public placeSeason(siblings: AnimeListEntry[], seasonNumber: number): AnimeSeasonSegment[] {
-    if (seasonNumber < 1 || siblings.length === 0) {
-      return [];
-    }
-
-    const segments: AnimeSeasonSegment[] = [];
-
-    for (const entry of siblings) {
-      if (entry.defaultTvdbSeason === seasonNumber) {
-        // Episode offset: if offset is e.g. 12, then TVDB episode 13 = AniDB episode 1
-        const firstEpisodeNumber = entry.episodeOffset + 1;
-        segments.push({
-          animeId: entry.animeId,
-          firstEpisodeNumber,
-          episodeCount: 0, // open-ended until next entry or season end
-          firstEpisodeInEntry: 1,
-          kind: 'regular',
-        });
-      }
-    }
-
-    return orderSegments(segments);
+    return placeAnimeListSeason(siblings, seasonNumber);
   }
 
   public placeSpecial(
     siblings: AnimeListEntry[],
     episodeNumber: number,
   ): { animeId: string; episodeNumber: number; kind: EpisodeKind } | null {
-    for (const entry of siblings) {
-      for (const map of entry.mappings) {
-        if (map.tvdbSeason === 0) {
-          const kind: EpisodeKind = map.anidbSeason === 0 ? 'special' : 'regular';
-          // If range is specified, e.g. ;1-4;
-          if (map.range) {
-            const clean = map.range.replace(/^;|;$/g, '');
-            const parts = clean.split('-');
-            const start = parseInt(parts[0] ?? '', 10);
-            const end = parts.length > 1 ? parseInt(parts[1] ?? '', 10) : start;
-
-            if (Number.isInteger(start) && Number.isInteger(end)) {
-              if (episodeNumber >= start && episodeNumber <= end) {
-                const epInEntry = episodeNumber - start + 1;
-                return {
-                  animeId: entry.animeId,
-                  episodeNumber: epInEntry,
-                  kind,
-                };
-              }
-            }
-          } else {
-            return {
-              animeId: entry.animeId,
-              episodeNumber,
-              kind,
-            };
-          }
-        }
-      }
-    }
-
-    // Check defaultTvdbSeason === 0 entries
-    const zeroSeasonEntries = siblings
-      .filter((e) => e.defaultTvdbSeason === 0)
-      .sort((a, b) => a.episodeOffset - b.episodeOffset);
-
-    for (let i = 0; i < zeroSeasonEntries.length; i++) {
-      const entry = zeroSeasonEntries[i]!;
-      const nextEntry = zeroSeasonEntries[i + 1];
-      const start = entry.episodeOffset + 1;
-      const end = nextEntry ? nextEntry.episodeOffset : Number.MAX_SAFE_INTEGER;
-
-      if (episodeNumber >= start && episodeNumber <= end) {
-        return {
-          animeId: entry.animeId,
-          episodeNumber: episodeNumber - entry.episodeOffset,
-          kind: 'regular',
-        };
-      }
-    }
-
-    return null;
+    return placeAnimeListSpecial(siblings, episodeNumber);
   }
 
   public resolveMovie(
