@@ -629,6 +629,63 @@ export function toggleSkipSimklEpisodeOverride(
 }
 
 /**
+ * Pure function to toggle Simkl Season 0 (inline special: /season-0/episode-N/)
+ * on an episode override. Works both for uncached manual entries (before or after
+ * entering simklId) and for cached entries.
+ */
+export function toggleSimklSpecialOverride(
+  overridesData: RawTvdbOverrides,
+  catalogData: Record<string, CatalogShow>,
+  tvdbId: string,
+  seasonNum: string,
+  epNum: string,
+  cachedSimkl?: CachedSimklEpisodeInfo | null
+): RawTvdbOverrides {
+  const { overrides, ep } = ensureEpisodeInOverrides(
+    overridesData,
+    catalogData,
+    tvdbId,
+    seasonNum,
+    epNum
+  );
+
+  const hasExplicitSeason = ep.simklSeason !== undefined && ep.simklSeason !== null;
+  const currentlySpecial = !ep.skipSimkl && (
+    hasExplicitSeason
+      ? ep.simklSeason === 0
+      : ep.simklId !== undefined
+        ? false
+        : cachedSimkl?.season === 0
+  );
+
+  if (!currentlySpecial) {
+    ep.simklSeason = 0;
+    delete ep.skipSimkl;
+    if (ep.simklId === undefined && cachedSimkl) {
+      ep.simklId = cachedSimkl.simklId;
+      if (ep.simklEpisode === undefined) {
+        ep.simklEpisode = cachedSimkl.episode;
+      }
+    }
+  } else {
+    delete ep.simklSeason;
+    // If cached Simkl defaulted to season 0 and user explicitly switched it OFF,
+    // persist the override with simklId so it overrides cached season 0 -> season 1.
+    if (ep.simklId === undefined && cachedSimkl?.season === 0) {
+      ep.simklId = cachedSimkl.simklId;
+      if (ep.simklEpisode === undefined) {
+        ep.simklEpisode = cachedSimkl.episode;
+      }
+    }
+    if (!hasAnyEpisodeOverrideField(ep)) {
+      delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
+    }
+  }
+
+  return overrides;
+}
+
+/**
  * Pure function to remove an episode override and prune empty parent objects.
  */
 export function clearEpisodeOverride(

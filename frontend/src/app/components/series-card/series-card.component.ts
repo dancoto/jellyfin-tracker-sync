@@ -85,6 +85,7 @@ export class SeriesCardComponent {
   useOfficialEpisode = output<{ seasonNum: string; epNum: string }>();
   toggleSkipEpisode = output<{ seasonNum: string; epNum: string }>();
   toggleSkipSimklEpisode = output<{ seasonNum: string; epNum: string }>();
+  toggleSimklSpecialEpisode = output<{ seasonNum: string; epNum: string }>();
   clearOverrideEpisode = output<{ seasonNum: string; epNum: string }>();
   applyBatchSeason = output<{ seasonNum: string; anilistId: number }>();
   applyBatchSimklSeason = output<{ seasonNum: string; simklId: number }>();

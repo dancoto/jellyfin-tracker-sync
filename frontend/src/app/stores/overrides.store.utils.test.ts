@@ -29,6 +29,7 @@ import {
   revertShowOverride,
   skipUnmappedSeasonOverride,
   toggleCardId,
+  toggleSimklSpecialOverride,
   toggleSkipEpisodeOverride,
   toggleSkipSimklEpisodeOverride,
 } from './overrides.store.utils';
@@ -454,6 +455,31 @@ describe('OverridesStore Utils', () => {
       const unskipped = toggleSkipSimklEpisodeOverride(skipped, sampleCatalog, '12345', '1', '1');
       expect(unskipped['12345'].seasons?.['1']?.episodes?.['1']?.skipSimkl).toBeUndefined();
       expect(unskipped['12345'].seasons?.['1']?.episodes?.['1']?.anilistId).toBe(77777);
+    });
+
+    it('toggleSimklSpecialOverride toggles simklSeason: 0 for manual and cached entries', () => {
+      // 1. Uncached manual entry: toggle S0 ON before entering simklId, then set simklId + simklEpisode
+      const s0On = toggleSimklSpecialOverride(sampleOverrides, sampleCatalog, '12345', '1', '1', null);
+      expect(s0On['12345'].seasons?.['1']?.episodes?.['1']?.simklSeason).toBe(0);
+
+      const withId = applyEpisodeUpdate(s0On, sampleCatalog, '12345', '1', '1', 'simklId', '38107');
+      const withEp = applyEpisodeUpdate(withId, sampleCatalog, '12345', '1', '1', 'simklEpisode', '3');
+      expect(withEp['12345'].seasons?.['1']?.episodes?.['1']?.simklId).toBe(38107);
+      expect(withEp['12345'].seasons?.['1']?.episodes?.['1']?.simklSeason).toBe(0);
+      expect(withEp['12345'].seasons?.['1']?.episodes?.['1']?.simklEpisode).toBe(3);
+
+      // Toggle S0 OFF again -> clears simklSeason while keeping simklId and simklEpisode
+      const s0Off = toggleSimklSpecialOverride(withEp, sampleCatalog, '12345', '1', '1', null);
+      expect(s0Off['12345'].seasons?.['1']?.episodes?.['1']?.simklSeason).toBeUndefined();
+      expect(s0Off['12345'].seasons?.['1']?.episodes?.['1']?.simklId).toBe(38107);
+      expect(s0Off['12345'].seasons?.['1']?.episodes?.['1']?.simklEpisode).toBe(3);
+
+      // 2. Cached S0 special toggled OFF -> populates simklId override so it switches to flat episode
+      const cachedS0 = { simklId: 45018, season: 0, episode: 2, matchSource: 'anilist' as const };
+      const overrideToFlat = toggleSimklSpecialOverride(sampleOverrides, sampleCatalog, '12345', '1', '1', cachedS0);
+      expect(overrideToFlat['12345'].seasons?.['1']?.episodes?.['1']?.simklId).toBe(45018);
+      expect(overrideToFlat['12345'].seasons?.['1']?.episodes?.['1']?.simklEpisode).toBe(2);
+      expect(overrideToFlat['12345'].seasons?.['1']?.episodes?.['1']?.simklSeason).toBeUndefined();
     });
 
     it('applyOfficialEpisode sets official mapping on episode', () => {

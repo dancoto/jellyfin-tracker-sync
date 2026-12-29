@@ -41,10 +41,22 @@ export class EpisodeRowComponent {
   useOfficial = output<void>();
   toggleSkip = output<void>();
   toggleSkipSimkl = output<void>();
+  toggleSimklSpecial = output<void>();
   clearOverride = output<void>();
 
   isAniListSkipped = computed(() => isEpisodeSkipped(this.override()));
   isSimklSkipped = computed(() => Boolean(this.override()?.skipSimkl));
+  isSimklSpecial = computed(() => {
+    const ovr = this.override();
+    if (ovr?.skipSimkl) return false;
+    if (ovr?.simklSeason !== undefined && ovr?.simklSeason !== null) {
+      return ovr.simklSeason === 0;
+    }
+    if (typeof ovr?.simklId === 'number') {
+      return false;
+    }
+    return this.simkl()?.season === 0;
+  });
   isMissingAniList = computed(() =>
     isEpisodeMissingAniList(this.override(), this.official())
   );
@@ -138,7 +150,7 @@ export class EpisodeRowComponent {
       const effectiveSeason =
         ovr.simklSeason !== undefined && ovr.simklSeason !== null
           ? ovr.simklSeason
-          : sameCached?.season;
+          : 1;
       const parsedEp = Number(this.epNum());
       const effectiveEpisode =
         typeof ovr.simklEpisode === 'number'
@@ -171,7 +183,10 @@ export class EpisodeRowComponent {
     const cached = this.simkl();
     if (ovr?.skipSimkl) return 'Simkl scrobbling skipped for this episode';
     if (ovr && typeof ovr.simklId === 'number') {
-      return `Manual Simkl override (Simkl ${ovr.simklId}, Ep ${ovr.simklEpisode ?? this.epNum()})`;
+      const epLabel = this.isSimklSpecial()
+        ? `S0E${ovr.simklEpisode ?? this.epNum()}`
+        : `Ep ${ovr.simklEpisode ?? this.epNum()}`;
+      return `Manual Simkl override (Simkl ${ovr.simklId}, ${epLabel})`;
     }
     if (cached) {
       const parts = [

@@ -26,6 +26,7 @@ import {
   revertShowOverride,
   skipUnmappedSeasonOverride,
   toggleCardId,
+  toggleSimklSpecialOverride,
   toggleSkipEpisodeOverride,
   toggleSkipSimklEpisodeOverride,
 } from './overrides.store.utils';
@@ -505,6 +506,24 @@ export const OverridesStore = signalStore(
       markDirty(tvdbId);
     };
 
+    const toggleSimklSpecialEpisode = (
+      tvdbId: string,
+      payload: { seasonNum: string; epNum: string }
+    ) => {
+      const cachedSimkl =
+        store.simklData()[tvdbId]?.[payload.seasonNum]?.[payload.epNum] ?? null;
+      const updatedOverrides = toggleSimklSpecialOverride(
+        store.overridesData(),
+        store.catalogData(),
+        tvdbId,
+        payload.seasonNum,
+        payload.epNum,
+        cachedSimkl
+      );
+      patchState(store, { overridesData: updatedOverrides });
+      markDirty(tvdbId);
+    };
+
     const clearOverrideEpisode = (
       tvdbId: string,
       payload: { seasonNum: string; epNum: string }
@@ -634,6 +653,7 @@ export const OverridesStore = signalStore(
       useOfficialEpisode,
       toggleSkipEpisode,
       toggleSkipSimklEpisode,
+      toggleSimklSpecialEpisode,
       clearOverrideEpisode,
       applyBatchSeason,
       applyBatchSimklSeason,

@@ -94,7 +94,7 @@
           >
             📺 {{ simklIdValue() || simkl()?.simklId }}
             <span class="official-sub">
-              @if (override()?.simklSeason === 0 || (simklIdValue() === '' && simkl()?.season === 0)) {
+              @if (isSimklSpecial()) {
                 S0E{{ simklEpisodeValue() || simkl()?.episode || epNum() }}
               } @else {
                 Ep {{ simklEpisodeValue() || simkl()?.episode || epNum() }}
@@ -131,6 +131,19 @@
           matTooltip="Override Simkl Episode Number"
           (change)="onSimklEpisodeChange($event)"
         />
+        @if (!isMovie()) {
+          <button
+            mat-stroked-button
+            class="action-btn icon-only-btn"
+            [class.btn-simkl-special]="isSimklSpecial()"
+            [attr.aria-pressed]="isSimklSpecial()"
+            aria-label="Toggle Simkl Season 0 inline special"
+            [matTooltip]="isSimklSpecial() ? 'Simkl Season 0 inline special (/season-0/episode-N/). Click to switch to regular episode.' : 'Target Simkl Season 0 inline special (/season-0/episode-N/)'"
+            (click)="toggleSimklSpecial.emit()"
+          >
+            S0
+          </button>
+        }
         <button
           mat-stroked-button
           class="action-btn compact-btn"

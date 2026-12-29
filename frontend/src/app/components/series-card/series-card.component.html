@@ -288,7 +288,7 @@
                 <th scope="col">Title</th>
                 <th scope="col" style="width: 315px;">AniList</th>
                 @if (!show().isPrivate) {
-                  <th scope="col" style="width: 280px;">Simkl</th>
+                  <th scope="col" style="width: 315px;">Simkl</th>
                 }
                 <th scope="col" style="width: 58px; text-align: center;">Reset</th>
               </tr>
@@ -311,6 +311,7 @@
                   (useOfficial)="useOfficialEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
                   (toggleSkip)="toggleSkipEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
                   (toggleSkipSimkl)="toggleSkipSimklEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
+                  (toggleSimklSpecial)="toggleSimklSpecialEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
                   (clearOverride)="clearOverrideEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
                 ></tr>
               }
