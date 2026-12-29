@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { getCacheDir } from '../anime/cache';
 
 export const SIMKL_CACHE_DB_FILE_NAME = 'simkl-cache.db';
-export const SIMKL_CACHE_SCHEMA_VERSION = '1';
+export const SIMKL_CACHE_SCHEMA_VERSION = '2';
 
 export interface SimklCachedRelation {
   simklId: number;
@@ -12,6 +12,31 @@ export interface SimklCachedRelation {
   relationType?: string;
   isDirect?: boolean;
   animeType?: string;
+}
+
+export type SimklRangeItem = number | [number, number];
+
+export interface SimklExtIdMapping {
+  extId: string;
+  seasons: SimklRangeItem[];
+  episodes: SimklRangeItem[] | null;
+  extSeasons: SimklRangeItem[] | null;
+  extEpisodes: SimklRangeItem[] | null;
+}
+
+export interface SimklCachedExtIds {
+  mal?: SimklExtIdMapping[];
+  tmdb?: SimklExtIdMapping[];
+}
+
+export interface SimklExtAnilistRow {
+  anilistId: number;
+  simklId: number;
+  simklSeason: number;
+  simklEpStart: number;
+  simklEpEnd: number;
+  extEpStart: number;
+  extEpEnd: number;
 }
 
 export interface SimklCachedEntry {
@@ -30,6 +55,7 @@ export interface SimklCachedEntry {
   imdbId?: string;
   mappedTvdbSeasons?: number[];
   relations?: SimklCachedRelation[];
+  extIds?: SimklCachedExtIds;
   fetchedAt: number;
 }
 
@@ -101,6 +127,7 @@ interface RawEntryRow {
   imdb_id: string | null;
   mapped_tvdb_seasons_json: string | null;
   relations_json: string | null;
+  ext_ids_json: string | null;
   fetched_at: number;
 }
 
@@ -130,6 +157,7 @@ const hydrateEntryRow = (row: RawEntryRow): SimklCachedEntry => ({
   imdbId: row.imdb_id ?? undefined,
   mappedTvdbSeasons: parseJsonOrUndefined<number[]>(row.mapped_tvdb_seasons_json),
   relations: parseJsonOrUndefined<SimklCachedRelation[]>(row.relations_json),
+  extIds: parseJsonOrUndefined<SimklCachedExtIds>(row.ext_ids_json),
   fetchedAt: row.fetched_at,
 });
 
@@ -179,7 +207,29 @@ export class SimklCacheDatabase {
         imdb_id TEXT,
         mapped_tvdb_seasons_json TEXT,
         relations_json TEXT,
+        ext_ids_json TEXT,
         fetched_at INTEGER NOT NULL
+      );
+    `);
+
+    // Lightweight migration for existing v1 databases missing ext_ids_json
+    const columns = this.db.prepare('PRAGMA table_info(simkl_entries)').all() as Array<{
+      name: string;
+    }>;
+    if (!columns.some((c) => c.name === 'ext_ids_json')) {
+      this.db.run('ALTER TABLE simkl_entries ADD COLUMN ext_ids_json TEXT;');
+    }
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS simkl_ext_anilist_map (
+        anilist_id INTEGER NOT NULL,
+        simkl_id INTEGER NOT NULL REFERENCES simkl_entries(simkl_id) ON DELETE CASCADE,
+        simkl_season INTEGER NOT NULL,
+        simkl_ep_start INTEGER NOT NULL,
+        simkl_ep_end INTEGER NOT NULL,
+        ext_ep_start INTEGER NOT NULL,
+        ext_ep_end INTEGER NOT NULL,
+        PRIMARY KEY (anilist_id, simkl_id, ext_ep_start, ext_ep_end)
       );
     `);
 
@@ -220,6 +270,9 @@ export class SimklCacheDatabase {
     this.db.run(
       'CREATE INDEX IF NOT EXISTS idx_simkl_ep_tmdb ON simkl_episode_map(tmdb_id, tmdb_season, tmdb_episode);',
     );
+    this.db.run(
+      'CREATE INDEX IF NOT EXISTS idx_simkl_ext_al ON simkl_ext_anilist_map(anilist_id);',
+    );
 
     this.db
       .prepare(
@@ -234,8 +287,8 @@ export class SimklCacheDatabase {
         INSERT INTO simkl_entries (
           simkl_id, slug, title, en_title, alt_titles_json, media_type, anime_type,
           status, total_episodes, anilist_id, tvdb_id, tmdb_id, imdb_id,
-          mapped_tvdb_seasons_json, relations_json, fetched_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          mapped_tvdb_seasons_json, relations_json, ext_ids_json, fetched_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(simkl_id) DO UPDATE SET
           slug = COALESCE(excluded.slug, simkl_entries.slug),
           title = COALESCE(excluded.title, simkl_entries.title),
@@ -251,6 +304,7 @@ export class SimklCacheDatabase {
           imdb_id = COALESCE(excluded.imdb_id, simkl_entries.imdb_id),
           mapped_tvdb_seasons_json = COALESCE(excluded.mapped_tvdb_seasons_json, simkl_entries.mapped_tvdb_seasons_json),
           relations_json = COALESCE(excluded.relations_json, simkl_entries.relations_json),
+          ext_ids_json = COALESCE(excluded.ext_ids_json, simkl_entries.ext_ids_json),
           fetched_at = excluded.fetched_at
       `)
       .run(
@@ -269,8 +323,81 @@ export class SimklCacheDatabase {
         entry.imdbId ?? null,
         entry.mappedTvdbSeasons ? JSON.stringify(entry.mappedTvdbSeasons) : null,
         entry.relations ? JSON.stringify(entry.relations) : null,
+        entry.extIds ? JSON.stringify(entry.extIds) : null,
         entry.fetchedAt,
       );
+  }
+
+  public upsertExtAnilistRows(rows: SimklExtAnilistRow[]): void {
+    if (rows.length === 0) return;
+    const stmt = this.db.prepare(`
+      INSERT OR REPLACE INTO simkl_ext_anilist_map (
+        anilist_id, simkl_id, simkl_season, simkl_ep_start, simkl_ep_end, ext_ep_start, ext_ep_end
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    const tx = this.db.transaction((items: SimklExtAnilistRow[]) => {
+      for (const r of items) {
+        stmt.run(
+          r.anilistId,
+          r.simklId,
+          r.simklSeason,
+          r.simklEpStart,
+          r.simklEpEnd,
+          r.extEpStart,
+          r.extEpEnd,
+        );
+      }
+    });
+    tx(rows);
+  }
+
+  public findExtAnilistEpisode(
+    anilistId: number,
+    anilistEpisode: number,
+  ): SimklEpisodeCacheHit | null {
+    const row = this.db
+      .prepare(`
+        SELECT
+          m.simkl_id, m.simkl_season, m.simkl_ep_start, m.ext_ep_start,
+          e.slug, e.title, e.anime_type, e.status, e.fetched_at
+        FROM simkl_ext_anilist_map m
+        JOIN simkl_entries e ON e.simkl_id = m.simkl_id
+        WHERE m.anilist_id = ? AND ? >= m.ext_ep_start AND ? <= m.ext_ep_end
+        ORDER BY e.fetched_at DESC
+        LIMIT 1
+      `)
+      .get(anilistId, anilistEpisode, anilistEpisode) as {
+      simkl_id: number;
+      simkl_season: number;
+      simkl_ep_start: number;
+      ext_ep_start: number;
+      slug: string | null;
+      title: string | null;
+      anime_type: string | null;
+      status: string | null;
+      fetched_at: number;
+    } | null;
+
+    if (!row) return null;
+    const offset = anilistEpisode - row.ext_ep_start;
+    return {
+      simklId: row.simkl_id,
+      slug: row.slug ?? undefined,
+      title: row.title ?? undefined,
+      animeType: row.anime_type ?? undefined,
+      status: row.status ?? undefined,
+      simklSeason: row.simkl_season,
+      simklEpisode: row.simkl_ep_start + offset,
+      episodeType: row.simkl_season === 0 ? 'special' : 'episode',
+      fetchedAt: row.fetched_at,
+    };
+  }
+
+  public hasExtAnilistForSimkl(anilistId: number, simklId: number): boolean {
+    const row = this.db
+      .prepare('SELECT 1 AS ok FROM simkl_ext_anilist_map WHERE anilist_id = ? AND simkl_id = ? LIMIT 1')
+      .get(anilistId, simklId) as { ok: number } | null;
+    return Boolean(row?.ok);
   }
 
   public replaceEpisodesForEntry(simklId: number, episodes: SimklCachedEpisodeRow[]): void {
@@ -574,6 +701,7 @@ export class SimklCacheDatabase {
 
   public clearAll(): void {
     const tx = this.db.transaction(() => {
+      this.db.run('DELETE FROM simkl_ext_anilist_map;');
       this.db.run('DELETE FROM simkl_episode_map;');
       this.db.run('DELETE FROM simkl_entries;');
       this.db.run('DELETE FROM simkl_lookup_cache;');

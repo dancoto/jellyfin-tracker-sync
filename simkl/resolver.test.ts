@@ -421,4 +421,106 @@ describe('SimklResolver', () => {
     expect(uiMap['0']?.['1']?.simklId).toBe(39079);
     expect(fetchMock.mock.calls.length).toBe(callCountAfterResolve);
   });
+
+  test('resolves bundled S0 specials via ext_ids (with episode offsets) and guards against conflicting TVDB S0 mappings', async () => {
+    const fetchMock = mock((urlInput: string | URL) => {
+      const url = new URL(urlInput.toString());
+      // AL 13855 (Queen's Blade Rebellion Specials) redirects to parent 39795
+      if (url.pathname === '/redirect' && url.searchParams.get('anilist') === '13855') {
+        return Promise.resolve(
+          new Response(null, {
+            status: 301,
+            headers: { location: 'https://simkl.com/anime/39795/queens-blade-rebellion' },
+          }),
+        );
+      }
+      if (url.pathname === '/anime/39795') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              title: "Queen's Blade: Rebellion",
+              anime_type: 'tv',
+              status: 'ended',
+              ids: { simkl: 39795, slug: 'queens-blade-rebellion', anilist: '11859', tvdb: '438850' },
+              ext_ids: {
+                mal: [
+                  {
+                    ext_id: '13855',
+                    seasons: [0],
+                    episodes: [[7, 12]],
+                    ext_seasons: null,
+                    ext_episodes: [[1, 6]],
+                  },
+                ],
+              },
+            }),
+          ),
+        );
+      }
+      if (url.pathname === '/anime/episodes/39795') {
+        return Promise.resolve(new Response(JSON.stringify([])));
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+    global.fetch = fetchMock as any;
+
+    // 1. AL 13855 Ep 1 -> Simkl 39795 S0E7 (offset +6 applied from ext_ids!)
+    const sp1 = await resolver.resolveEpisode({
+      tvdbId: '87491',
+      seasonNumber: 0,
+      episodeNumber: 23,
+      anilistId: 13855,
+      anilistEpisode: 1,
+      isSpecial: true,
+    });
+    expect(sp1?.simklId).toBe(39795);
+    expect(sp1?.simklSeason).toBe(0);
+    expect(sp1?.simklEpisode).toBe(7);
+
+    // Ep 6 hits local ext_ids cache -> Simkl 39795 S0E12 with 0 extra HTTP calls
+    const callsBeforeEp6 = fetchMock.mock.calls.length;
+    const sp6 = await resolver.resolveEpisode({
+      tvdbId: '87491',
+      seasonNumber: 0,
+      episodeNumber: 28,
+      anilistId: 13855,
+      anilistEpisode: 6,
+      isSpecial: true,
+    });
+    expect(sp6?.simklId).toBe(39795);
+    expect(sp6?.simklSeason).toBe(0);
+    expect(sp6?.simklEpisode).toBe(12);
+    expect(sp6?.source).toBe('cache-anilist');
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeEp6);
+
+    // 2. S0 AniList conflict guard: bad Simkl tvdb S0E1 on entry 39715 (AL 10924) must NOT match AL 6704
+    db.upsertEntry({
+      simklId: 39715,
+      title: "Queen's Blade OVA",
+      mediaType: 'anime',
+      animeType: 'ova',
+      status: 'ended',
+      anilistId: 10924,
+      tvdbId: '87491',
+      fetchedAt: Date.now(),
+    });
+    db.replaceEpisodesForEntry(39715, [
+      {
+        simklId: 39715,
+        simklSeason: 1,
+        simklEpisode: 1,
+        episodeType: 'episode',
+        tvdbId: '87491',
+        tvdbSeason: 0,
+        tvdbEpisode: 1,
+      },
+    ]);
+
+    const uiMap = resolver.lookupCachedShowSimklMap({
+      tvdbId: '87491',
+      seasons: { '0': { seasonNumber: 0, episodes: { '1': { episodeNumber: 1 } } } },
+      anilistByEpisode: { '0': { '1': { anilistId: 6704, anilistEpisode: 1 } } },
+    });
+    expect(uiMap['0']?.['1']).toBeNull();
+  });
 });

@@ -5,7 +5,11 @@ import {
   type SimklCacheDatabase,
   type SimklCachedEntry,
   type SimklCachedEpisodeRow,
+  type SimklCachedExtIds,
   type SimklCachedRelation,
+  type SimklExtAnilistRow,
+  type SimklExtIdMapping,
+  type SimklRangeItem,
 } from './cache-db';
 
 export const NEGATIVE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -198,11 +202,122 @@ const extractRelations = (rawRelations: unknown): SimklCachedRelation[] | undefi
   return out.length > 0 ? out : undefined;
 };
 
-const isStandaloneSpecialType = (animeType?: string): boolean =>
-  animeType === 'ova' ||
-  animeType === 'special' ||
-  animeType === 'movie' ||
-  animeType === 'ona';
+const parseRangeItem = (raw: unknown): SimklRangeItem | null => {
+  if (typeof raw === 'number' && Number.isInteger(raw)) return raw;
+  if (
+    Array.isArray(raw) &&
+    raw.length === 2 &&
+    typeof raw[0] === 'number' &&
+    typeof raw[1] === 'number' &&
+    Number.isInteger(raw[0]) &&
+    Number.isInteger(raw[1])
+  ) {
+    return [raw[0], raw[1]];
+  }
+  return null;
+};
+
+const parseRangeList = (raw: unknown): SimklRangeItem[] | null => {
+  if (!Array.isArray(raw)) return null;
+  const out: SimklRangeItem[] = [];
+  for (const item of raw) {
+    const parsed = parseRangeItem(item);
+    if (parsed !== null) out.push(parsed);
+  }
+  return out.length > 0 ? out : null;
+};
+
+const extractExtIds = (rawExtIds: unknown): SimklCachedExtIds | undefined => {
+  if (!rawExtIds || typeof rawExtIds !== 'object') return undefined;
+  const obj = rawExtIds as Record<string, unknown>;
+
+  const parseList = (list: unknown): SimklExtIdMapping[] | undefined => {
+    if (!Array.isArray(list)) return undefined;
+    const out: SimklExtIdMapping[] = [];
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const r = item as Record<string, unknown>;
+      const extId = parseStringOrUndefined(r.ext_id);
+      const seasons = parseRangeList(r.seasons);
+      if (!extId || !seasons) continue;
+      out.push({
+        extId,
+        seasons,
+        episodes: parseRangeList(r.episodes),
+        extSeasons: parseRangeList(r.ext_seasons),
+        extEpisodes: parseRangeList(r.ext_episodes),
+      });
+    }
+    return out.length > 0 ? out : undefined;
+  };
+
+  const mal = parseList(obj.mal);
+  const tmdb = parseList(obj.tmdb);
+  if (!mal && !tmdb) return undefined;
+  return { ...(mal ? { mal } : {}), ...(tmdb ? { tmdb } : {}) };
+};
+
+const toBounds = (item: SimklRangeItem): [number, number] =>
+  Array.isArray(item) ? [item[0], item[1]] : [item, item];
+
+const buildExtAnilistRowsForMapping = (
+  anilistId: number,
+  simklId: number,
+  mapping: SimklExtIdMapping,
+): SimklExtAnilistRow[] => {
+  if (!mapping.episodes || !mapping.extEpisodes) return [];
+  const rows: SimklExtAnilistRow[] = [];
+  const seasonVal = mapping.seasons[0];
+  const simklSeason = seasonVal === undefined ? 0 : Array.isArray(seasonVal) ? seasonVal[0] : seasonVal;
+
+  const pairCount = Math.min(mapping.episodes.length, mapping.extEpisodes.length);
+  for (let i = 0; i < pairCount; i++) {
+    const [sStart, sEnd] = toBounds(mapping.episodes[i]!);
+    const [eStart, eEnd] = toBounds(mapping.extEpisodes[i]!);
+    if (sEnd - sStart === eEnd - eStart) {
+      rows.push({
+        anilistId,
+        simklId,
+        simklSeason,
+        simklEpStart: sStart,
+        simklEpEnd: sEnd,
+        extEpStart: eStart,
+        extEpEnd: eEnd,
+      });
+    }
+  }
+  return rows;
+};
+
+const matchExtAnilistInEntry = (
+  entry: SimklCachedEntry,
+  anilistId: number,
+  anilistEpisode?: number,
+): SimklExtAnilistRow[] => {
+  const malList = entry.extIds?.mal;
+  if (!malList || malList.length === 0) return [];
+
+  // 1. Exact ID match in ext_ids.mal (covers pre-2016 anime where AniList ID == MAL ID, e.g. Queen's Blade, Ikkitousen)
+  const exactMatches = malList.filter((m) => m.extId === String(anilistId));
+  if (exactMatches.length > 0) {
+    return exactMatches.flatMap((m) => buildExtAnilistRowsForMapping(anilistId, entry.simklId, m));
+  }
+
+  // 2. When /redirect?anilist={id} explicitly landed on this parent entry and it has a single ext_ids.mal sub-entry,
+  // bind it if the requested episode fits (handles post-2016 specials where AniList ID != MAL ID).
+  if (malList.length === 1) {
+    const rows = buildExtAnilistRowsForMapping(anilistId, entry.simklId, malList[0]!);
+    if (
+      rows.length > 0 &&
+      (anilistEpisode === undefined ||
+        rows.some((r) => anilistEpisode >= r.extEpStart && anilistEpisode <= r.extEpEnd))
+    ) {
+      return rows;
+    }
+  }
+
+  return [];
+};
 
 const isNumericId = (id?: string): boolean => Boolean(id && /^\d+$/.test(id.trim()));
 
@@ -397,6 +512,7 @@ export class SimklResolver {
       imdbId: parseStringOrUndefined(ids.imdb),
       mappedTvdbSeasons: mappedSeasons,
       relations: extractRelations(detail.relations),
+      extIds: extractExtIds(detail.ext_ids),
       fetchedAt: Date.now(),
     };
   }
@@ -423,6 +539,19 @@ export class SimklResolver {
       if (detail) {
         entry = this.detailToCachedEntry(mediaType, simklId, detail, options?.fallbackSlug);
         cache.upsertEntry(entry);
+        // Index ext_ids.mal numeric entries immediately so pre-2016 special AniList IDs hit cache right away
+        if (entry.extIds?.mal) {
+          const extRows: SimklExtAnilistRow[] = [];
+          for (const m of entry.extIds.mal) {
+            const parsedExtId = parseIntOrUndefined(m.extId);
+            if (parsedExtId !== undefined) {
+              extRows.push(...buildExtAnilistRowsForMapping(parsedExtId, entry.simklId, m));
+            }
+          }
+          if (extRows.length > 0) {
+            cache.upsertExtAnilistRows(extRows);
+          }
+        }
       } else if (!existing) {
         return null;
       }
@@ -590,6 +719,16 @@ export class SimklResolver {
     return hydrated;
   }
 
+  private hasAnilistConflict(simklId: number, expectedAnilistId?: number): boolean {
+    if (expectedAnilistId === undefined) return false;
+    const cache = this.getCache();
+    const candidate = cache.getEntry(simklId);
+    if (!candidate || candidate.anilistId === undefined) return false;
+    if (candidate.anilistId === expectedAnilistId) return false;
+    if (cache.hasExtAnilistForSimkl(expectedAnilistId, simklId)) return false;
+    return true;
+  }
+
   private lookupEpisodeInCache(query: {
     anilistId?: number;
     anilistEpisode?: number;
@@ -601,35 +740,47 @@ export class SimklResolver {
   }): SimklEpisodeMatch | null {
     const cache = this.getCache();
 
-    // 1. Direct AniList ID match in cache
+    // 1. Direct AniList ID match in cache (1:1 regardless of anime_type, e.g. TV-typed S0 OVAs like Western Wolves)
     if (query.anilistId !== undefined) {
       const entry = cache.getEntryByAnilistId(query.anilistId);
       if (entry) {
-        const isStandaloneSpecial = isStandaloneSpecialType(entry.animeType);
-        // Only trust direct AniList match for S0 if it points to a standalone OVA/special/movie,
-        // or if this is a regular episode.
-        if (!query.isSpecial || isStandaloneSpecial) {
-          return {
-            simklId: entry.simklId,
-            simklSeason: 1,
-            simklEpisode: query.anilistEpisode ?? query.episodeNumber,
-            slug: entry.slug,
-            title: entry.title,
-            animeType: entry.animeType,
-            source: 'cache-anilist',
-          };
-        }
+        return {
+          simklId: entry.simklId,
+          simklSeason: 1,
+          simklEpisode: query.anilistEpisode ?? query.episodeNumber,
+          slug: entry.slug,
+          title: entry.title,
+          animeType: entry.animeType,
+          source: 'cache-anilist',
+        };
+      }
+
+      // 1b. Check ext_ids sub-entry map (e.g. S0 specials bundled under parent TV anime with exact season 0 offsets)
+      const extHit = cache.findExtAnilistEpisode(
+        query.anilistId,
+        query.anilistEpisode ?? query.episodeNumber,
+      );
+      if (extHit) {
+        return {
+          simklId: extHit.simklId,
+          simklSeason: extHit.simklSeason,
+          simklEpisode: extHit.simklEpisode,
+          slug: extHit.slug,
+          title: extHit.title,
+          animeType: extHit.animeType,
+          source: 'cache-anilist',
+        };
       }
     }
 
-    // 2. TVDB (season, episode) match in episode map
+    // 2. TVDB (season, episode) match in episode map (with S0 AniList conflict guard)
     if (query.tvdbId && isNumericId(query.tvdbId)) {
       const hit = cache.findEpisodeByTvdb(
         query.tvdbId.trim(),
         query.seasonNumber,
         query.episodeNumber,
       );
-      if (hit) {
+      if (hit && !(query.isSpecial && this.hasAnilistConflict(hit.simklId, query.anilistId))) {
         return {
           simklId: hit.simklId,
           simklSeason: hit.simklSeason,
@@ -649,7 +800,7 @@ export class SimklResolver {
         query.seasonNumber,
         query.episodeNumber,
       );
-      if (hit) {
+      if (hit && !(query.isSpecial && this.hasAnilistConflict(hit.simklId, query.anilistId))) {
         return {
           simklId: hit.simklId,
           simklSeason: hit.simklSeason,
@@ -773,22 +924,40 @@ export class SimklResolver {
           });
           if (entry && entry.anilistId === query.anilistId) {
             cache.setLookup(lookupKey, entry.simklId);
-            const isStandaloneSpecial = isStandaloneSpecialType(entry.animeType);
-            if (!query.isSpecial || isStandaloneSpecial) {
-              return {
-                simklId: entry.simklId,
-                simklSeason: 1,
-                simklEpisode: query.anilistEpisode ?? query.episodeNumber,
-                slug: entry.slug,
-                title: entry.title,
-                animeType: entry.animeType,
-                source: 'redirect-anilist',
-              };
+            return {
+              simklId: entry.simklId,
+              simklSeason: 1,
+              simklEpisode: query.anilistEpisode ?? query.episodeNumber,
+              slug: entry.slug,
+              title: entry.title,
+              animeType: entry.animeType,
+              source: 'redirect-anilist',
+            };
+          } else if (entry) {
+            // Check ext_ids on the parent entry (e.g. bundled S0 specials with exact season/episode ranges)
+            const targetEp = query.anilistEpisode ?? query.episodeNumber;
+            const extRows = matchExtAnilistInEntry(entry, query.anilistId, targetEp);
+            if (extRows.length > 0) {
+              cache.upsertExtAnilistRows(extRows);
+              cache.setLookup(lookupKey, entry.simklId);
+              const extHit = cache.findExtAnilistEpisode(query.anilistId, targetEp);
+              if (extHit) {
+                return {
+                  simklId: extHit.simklId,
+                  simklSeason: extHit.simklSeason,
+                  simklEpisode: extHit.simklEpisode,
+                  slug: extHit.slug,
+                  title: extHit.title,
+                  animeType: extHit.animeType,
+                  source: 'redirect-anilist',
+                };
+              }
             }
-          } else {
             logger.warn(
-              `[Simkl Resolver] /redirect?anilist=${query.anilistId} returned Simkl ${redir.simklId} whose ids.anilist (${entry?.anilistId ?? 'none'}) did not match. Falling back.`,
+              `[Simkl Resolver] /redirect?anilist=${query.anilistId} returned Simkl ${redir.simklId} whose ids.anilist (${entry.anilistId ?? 'none'}) and ext_ids did not match. Falling back.`,
             );
+            cache.setLookup(lookupKey, null);
+          } else {
             cache.setLookup(lookupKey, null);
           }
         } else {
@@ -1319,33 +1488,58 @@ export class SimklResolver {
           }
         }
 
-        // 2. AniList match
+        // 2. AniList match (direct 1:1 or ext_ids bundled special range)
         if (!match && anilistInfo?.anilistId) {
           const entry = getAnilistEntry(anilistInfo.anilistId);
           if (entry) {
-            const isStandaloneSpecial = isStandaloneSpecialType(entry.animeType);
-            if (seasonNum !== 0 || isStandaloneSpecial) {
+            match = {
+              simklId: entry.simklId,
+              slug: entry.slug,
+              title: entry.title,
+              animeType: entry.animeType,
+              season: 1,
+              episode: anilistInfo.anilistEpisode,
+              matchSource: 'anilist',
+            };
+          } else {
+            const extHit = cache.findExtAnilistEpisode(
+              anilistInfo.anilistId,
+              anilistInfo.anilistEpisode,
+            );
+            if (extHit) {
               match = {
-                simklId: entry.simklId,
-                slug: entry.slug,
-                title: entry.title,
-                animeType: entry.animeType,
-                season: 1,
-                episode: anilistInfo.anilistEpisode,
+                simklId: extHit.simklId,
+                slug: extHit.slug,
+                title: extHit.title,
+                animeType: extHit.animeType,
+                season: extHit.simklSeason,
+                episode: extHit.simklEpisode,
                 matchSource: 'anilist',
               };
             }
           }
         }
 
-        // 3. TVDB episode map match (covers regular seasons AND Bucket 1 S0 OVAs!)
+        // 3. TVDB episode map match (covers regular seasons AND Bucket 1 S0 OVAs, with S0 AniList conflict guard)
         if (!match) {
-          match = tvdbMap.get(`${seasonNum}:${epNum}`) ?? null;
+          const candidate = tvdbMap.get(`${seasonNum}:${epNum}`) ?? null;
+          if (
+            candidate &&
+            !(seasonNum === 0 && this.hasAnilistConflict(candidate.simklId, anilistInfo?.anilistId))
+          ) {
+            match = candidate;
+          }
         }
 
-        // 4. TMDB episode map match (covers TMDB-only shows AND Bucket 2 inline S0 specials!)
+        // 4. TMDB episode map match (covers TMDB-only shows AND Bucket 2 inline S0 specials, with S0 AniList conflict guard)
         if (!match) {
-          match = tmdbMap.get(`${seasonNum}:${epNum}`) ?? null;
+          const candidate = tmdbMap.get(`${seasonNum}:${epNum}`) ?? null;
+          if (
+            candidate &&
+            !(seasonNum === 0 && this.hasAnilistConflict(candidate.simklId, anilistInfo?.anilistId))
+          ) {
+            match = candidate;
+          }
         }
 
         result[seasonNumStr][epNumStr] = match;
@@ -1481,6 +1675,11 @@ export class SimklResolver {
         if (existing && resolvedEntryIds.has(existing.simklId)) {
           continue;
         }
+        // Check if already covered by ext_ids from an entry we just hydrated in this show
+        const extAlready = cache.findExtAnilistEpisode(anilistId, 1);
+        if (extAlready && resolvedEntryIds.has(extAlready.simklId)) {
+          continue;
+        }
 
         redirectCallsUsed++;
         const redir = await this.resolveRedirect({ anilist: anilistId });
@@ -1496,6 +1695,16 @@ export class SimklResolver {
             cache.setLookup(`anilist:${anilistId}`, entry.simklId);
             resolvedEntryIds.add(entry.simklId);
             if (!rootSimklId) rootSimklId = entry.simklId;
+          } else if (entry) {
+            const extRows = matchExtAnilistInEntry(entry, anilistId);
+            if (extRows.length > 0) {
+              cache.upsertExtAnilistRows(extRows);
+              cache.setLookup(`anilist:${anilistId}`, entry.simklId);
+              resolvedEntryIds.add(entry.simklId);
+              if (!rootSimklId) rootSimklId = entry.simklId;
+            } else {
+              cache.setLookup(`anilist:${anilistId}`, null);
+            }
           } else {
             cache.setLookup(`anilist:${anilistId}`, null);
           }
