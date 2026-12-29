@@ -174,7 +174,9 @@ export const buildSyncPayload = (
         const targetSeason = item.simklSeason ?? 1;
         const targetEpisode = item.simklEpisode ?? item.anilistEpisode ?? item.episodeNumber;
         const simklLink = item.slug
-          ? `https://simkl.com/anime/${item.simklId}/${item.slug}`
+          ? targetSeason === 0
+            ? `https://simkl.com/anime/${item.simklId}/${item.slug}/season-0/episode-${targetEpisode}/`
+            : `https://simkl.com/anime/${item.simklId}/${item.slug}/episode-${targetEpisode}/`
           : `https://simkl.com/anime/${item.simklId}`;
 
         // Only build a TVDB/TMDB fallback for regular non-special episodes (avoid mis-scrobbling unmapped S0)

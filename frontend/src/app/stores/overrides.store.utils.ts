@@ -862,3 +862,43 @@ export function revertShowOverride(
   return updated;
 }
 
+/**
+ * Build a direct Simkl web URL for an anime episode, inline special (season-0), or movie.
+ *
+ * Canonical Simkl formats:
+ * - Regular episode & standalone OVA/Special entry (simklSeason !== 0):
+ *     https://simkl.com/anime/{simklId}/{slug}/episode-{ep}/
+ * - Inline special on a parent Simkl entry (simklSeason === 0):
+ *     https://simkl.com/anime/{simklId}/{slug}/season-0/episode-{ep}/
+ * - Anime movie (isMovie or animeType === 'movie'):
+ *     https://simkl.com/anime/{simklId}/{slug}
+ * - Without a cached slug (e.g. uncached manual override):
+ *     https://simkl.com/anime/{simklId}
+ */
+export function buildSimklEpisodeUrl(params: {
+  simklId: number;
+  slug?: string;
+  season?: number | null;
+  episode?: number | null;
+  isMovie?: boolean;
+  animeType?: string;
+}): string {
+  const { simklId, slug, season, episode, isMovie, animeType } = params;
+  if (!slug) {
+    return `https://simkl.com/anime/${simklId}`;
+  }
+
+  const base = `https://simkl.com/anime/${simklId}/${slug}`;
+  if (isMovie || animeType === 'movie') {
+    return base;
+  }
+
+  if (typeof episode === 'number' && Number.isInteger(episode) && episode > 0) {
+    return season === 0
+      ? `${base}/season-0/episode-${episode}/`
+      : `${base}/episode-${episode}/`;
+  }
+
+  return base;
+}
+

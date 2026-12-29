@@ -7,6 +7,7 @@ import {
   RawEpisodeOverride,
 } from '../../models/types';
 import {
+  buildSimklEpisodeUrl,
   isEpisodeMissingAniList,
   isEpisodeOverridden,
   isEpisodeSkipped,
@@ -133,15 +134,34 @@ export class EpisodeRowComponent {
     const ovr = this.override();
     const cached = this.simkl();
     if (ovr && typeof ovr.simklId === 'number') {
-      const slug = cached?.simklId === ovr.simklId ? cached.slug : undefined;
-      return slug
-        ? `https://simkl.com/anime/${ovr.simklId}/${slug}`
-        : `https://simkl.com/anime/${ovr.simklId}`;
+      const sameCached = cached?.simklId === ovr.simklId ? cached : undefined;
+      const effectiveSeason =
+        ovr.simklSeason !== undefined && ovr.simklSeason !== null
+          ? ovr.simklSeason
+          : sameCached?.season;
+      const parsedEp = Number(this.epNum());
+      const effectiveEpisode =
+        typeof ovr.simklEpisode === 'number'
+          ? ovr.simklEpisode
+          : (sameCached?.episode ?? (Number.isInteger(parsedEp) ? parsedEp : undefined));
+      return buildSimklEpisodeUrl({
+        simklId: ovr.simklId,
+        slug: sameCached?.slug,
+        season: effectiveSeason,
+        episode: effectiveEpisode,
+        isMovie: this.isMovie(),
+        animeType: sameCached?.animeType,
+      });
     }
     if (cached) {
-      return cached.slug
-        ? `https://simkl.com/anime/${cached.simklId}/${cached.slug}`
-        : `https://simkl.com/anime/${cached.simklId}`;
+      return buildSimklEpisodeUrl({
+        simklId: cached.simklId,
+        slug: cached.slug,
+        season: cached.season,
+        episode: cached.episode,
+        isMovie: this.isMovie(),
+        animeType: cached.animeType,
+      });
     }
     return undefined;
   });

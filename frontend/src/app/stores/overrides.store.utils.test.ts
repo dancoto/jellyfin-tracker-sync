@@ -5,6 +5,7 @@ import {
   applyEpisodeUpdate,
   applyOfficialEpisode,
   applyOfficialSeasonOverride,
+  buildSimklEpisodeUrl,
   calculateFilterCounts,
   calculateStatsSummary,
   clearEpisodeOverride,
@@ -593,6 +594,62 @@ describe('OverridesStore Utils', () => {
       const revertedAdded = revertShowOverride(addedShowOverrides, sampleOverrides, '99999');
       // Should be removed completely since 99999 was not in sampleOverrides
       expect(revertedAdded['99999']).toBeUndefined();
+    });
+
+    it('buildSimklEpisodeUrl builds direct episode, season-0 special, standalone OVA, and movie URLs', () => {
+      // Regular main season episode
+      expect(
+        buildSimklEpisodeUrl({
+          simklId: 38107,
+          slug: 'ikkitousen-xtreme-xecutor',
+          season: 1,
+          episode: 1,
+          animeType: 'tv',
+        })
+      ).toBe('https://simkl.com/anime/38107/ikkitousen-xtreme-xecutor/episode-1/');
+
+      // Inline special (Bucket 2, simklSeason === 0)
+      expect(
+        buildSimklEpisodeUrl({
+          simklId: 45018,
+          slug: 'queens-blade-rurou-no-senshi',
+          season: 0,
+          episode: 7,
+          animeType: 'tv',
+        })
+      ).toBe('https://simkl.com/anime/45018/queens-blade-rurou-no-senshi/season-0/episode-7/');
+
+      // Standalone OVA / TV entry mapped from TVDB S0 (Western Wolves, Queen's Blade OVA) -> simklSeason 1
+      expect(
+        buildSimklEpisodeUrl({
+          simklId: 921303,
+          slug: 'ikkitousen-western-wolves',
+          season: 1,
+          episode: 2,
+          animeType: 'tv',
+        })
+      ).toBe('https://simkl.com/anime/921303/ikkitousen-western-wolves/episode-2/');
+
+      // Anime movie -> no /episode-1/ suffix
+      expect(
+        buildSimklEpisodeUrl({
+          simklId: 436948,
+          slug: 'eiga-koe-no-katachi',
+          season: 1,
+          episode: 1,
+          isMovie: true,
+          animeType: 'movie',
+        })
+      ).toBe('https://simkl.com/anime/436948/eiga-koe-no-katachi');
+
+      // Missing slug (uncached manual override) -> base ID URL so Simkl redirects safely
+      expect(
+        buildSimklEpisodeUrl({
+          simklId: 38107,
+          season: 1,
+          episode: 1,
+        })
+      ).toBe('https://simkl.com/anime/38107');
     });
   });
 });
