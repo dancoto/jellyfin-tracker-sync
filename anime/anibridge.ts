@@ -13,7 +13,147 @@ export interface AniListTargetMapping {
   mapping: Record<string, string>;
 }
 
-export class AniBridgeIndex {
+export interface AniBridgeLookup {
+  getEntriesForShow(seriesKey: string): AniBridgeEntry[] | null;
+  getEntriesForTmdbShow(tmdbId: string): AniBridgeEntry[] | null;
+  placeSeason(siblings: AniBridgeEntry[], seasonNumber: number): AnimeSeasonSegment[];
+  placeSpecial(
+    siblings: AniBridgeEntry[],
+    episodeNumber: number,
+  ): { animeId: string; episodeNumber: number; kind: EpisodeKind } | null;
+  resolveMovie(tmdbId?: string, imdbId?: string, tvdbId?: string): MovieClaim | null;
+  resolveAniList(
+    animeId: string,
+    kind: EpisodeKind,
+    episodeNumber: number,
+  ): { mediaId: number; episodeNumber: number } | null;
+  resolveAniListFromTvdb(
+    tvdbId: string,
+    seasonNumber: number,
+    episodeNumber: number,
+  ): { mediaId: number; episodeNumber: number } | null;
+  resolveAniListFromTmdb(
+    tmdbId: string,
+    seasonNumber: number,
+    episodeNumber: number,
+  ): { mediaId: number; episodeNumber: number } | null;
+  resolveAniListMovie(
+    tmdbId?: string,
+    imdbId?: string,
+    tvdbId?: string,
+  ): { mediaId: number; episodeNumber: number } | null;
+}
+
+export const computeSeasonPlacement = (
+  siblings: AniBridgeEntry[],
+  seasonNumber: number,
+): AnimeSeasonSegment[] => {
+  if (seasonNumber < 1 || siblings.length === 0) {
+    return [];
+  }
+
+  const claimsByKind = new Map<EpisodeKind, AnimeSeasonSegment[]>();
+
+  for (const entry of siblings) {
+    for (const span of entry.spans) {
+      if (span.season !== seasonNumber) continue;
+
+      const epCount = rangeLength(span.inSeason) ?? 0;
+      const segment: AnimeSeasonSegment = {
+        animeId: entry.animeId,
+        firstEpisodeNumber: span.inSeason.start,
+        episodeCount: epCount,
+        firstEpisodeInEntry: span.inEntry.start,
+        kind: span.kind,
+      };
+
+      let list = claimsByKind.get(span.kind);
+      if (!list) {
+        list = [];
+        claimsByKind.set(span.kind, list);
+      }
+      list.push(segment);
+    }
+  }
+
+  return resolveSeasonSegments(claimsByKind);
+};
+
+export const placeSpecialFromSiblings = (
+  siblings: AniBridgeEntry[],
+  episodeNumber: number,
+): { animeId: string; episodeNumber: number; kind: EpisodeKind } | null => {
+  let holder: AniBridgeEntry | null = null;
+  let narrowest: AniBridgeSpan | null = null;
+
+  for (const entry of siblings) {
+    for (const span of entry.spans) {
+      if (span.season !== 0) continue;
+      if (episodeNumber < span.inSeason.start) continue;
+      if (span.inSeason.end !== null && episodeNumber > span.inSeason.end) continue;
+
+      const number = span.inEntry.start + (episodeNumber - span.inSeason.start);
+      if (span.inEntry.end !== null && number > span.inEntry.end) {
+        continue;
+      }
+
+      const spanSeasonLen = rangeLength(span.inSeason) ?? Number.MAX_SAFE_INTEGER;
+      const narrowestLen = narrowest
+        ? (rangeLength(narrowest.inSeason) ?? Number.MAX_SAFE_INTEGER)
+        : Number.MAX_SAFE_INTEGER;
+
+      if (narrowest === null || spanSeasonLen < narrowestLen) {
+        holder = entry;
+        narrowest = span;
+      }
+    }
+  }
+
+  if (!holder || !narrowest) {
+    return null;
+  }
+
+  const resolvedEpisode = narrowest.inEntry.start + (episodeNumber - narrowest.inSeason.start);
+
+  return {
+    animeId: holder.animeId,
+    episodeNumber: resolvedEpisode,
+    kind: narrowest.kind,
+  };
+};
+
+export const matchAniListTargets = (
+  targets: AniListTargetMapping[] | null | undefined,
+  episodeNumber: number,
+): { mediaId: number; episodeNumber: number } | null => {
+  if (!targets) {
+    return null;
+  }
+
+  for (const target of targets) {
+    for (const [sourceKey, targetVal] of Object.entries(target.mapping)) {
+      const sourceRanges = readAllRanges(sourceKey);
+      const targetDesc = readTarget(String(targetVal));
+      if (!sourceRanges || !targetDesc) continue;
+
+      const pairs = pair(sourceRanges, targetDesc.ranges, targetDesc.ratio);
+      for (const [src, tgt] of pairs) {
+        const last = src.end ?? Number.MAX_SAFE_INTEGER;
+        if (episodeNumber >= src.start && episodeNumber <= last) {
+          const offset = episodeNumber - src.start;
+          return {
+            mediaId: target.anilistMediaId,
+            episodeNumber: tgt.start + offset,
+          };
+        }
+      }
+    }
+  }
+
+  return null;
+};
+
+export class AniBridgeIndex implements AniBridgeLookup {
   public readonly entriesByTvdb: Map<string, AniBridgeEntry[]> = new Map();
   public readonly entriesByTmdb: Map<string, AniBridgeEntry[]> = new Map();
   public readonly entriesByAnimeId: Map<string, AniBridgeEntry> = new Map();
@@ -330,31 +470,7 @@ export class AniBridgeIndex {
       return cached;
     }
 
-    const claimsByKind = new Map<EpisodeKind, AnimeSeasonSegment[]>();
-
-    for (const entry of siblings) {
-      for (const span of entry.spans) {
-        if (span.season !== seasonNumber) continue;
-
-        const epCount = rangeLength(span.inSeason) ?? 0;
-        const segment: AnimeSeasonSegment = {
-          animeId: entry.animeId,
-          firstEpisodeNumber: span.inSeason.start,
-          episodeCount: epCount,
-          firstEpisodeInEntry: span.inEntry.start,
-          kind: span.kind,
-        };
-
-        let list = claimsByKind.get(span.kind);
-        if (!list) {
-          list = [];
-          claimsByKind.set(span.kind, list);
-        }
-        list.push(segment);
-      }
-    }
-
-    const placed = resolveSeasonSegments(claimsByKind);
+    const placed = computeSeasonPlacement(siblings, seasonNumber);
     this.placements.set(memoKey, placed);
     return placed;
   }
@@ -363,43 +479,7 @@ export class AniBridgeIndex {
     siblings: AniBridgeEntry[],
     episodeNumber: number,
   ): { animeId: string; episodeNumber: number; kind: EpisodeKind } | null {
-    let holder: AniBridgeEntry | null = null;
-    let narrowest: AniBridgeSpan | null = null;
-
-    for (const entry of siblings) {
-      for (const span of entry.spans) {
-        if (span.season !== 0) continue;
-        if (episodeNumber < span.inSeason.start) continue;
-        if (span.inSeason.end !== null && episodeNumber > span.inSeason.end) continue;
-
-        const number = span.inEntry.start + (episodeNumber - span.inSeason.start);
-        if (span.inEntry.end !== null && number > span.inEntry.end) {
-          continue;
-        }
-
-        const spanSeasonLen = rangeLength(span.inSeason) ?? Number.MAX_SAFE_INTEGER;
-        const narrowestLen = narrowest
-          ? (rangeLength(narrowest.inSeason) ?? Number.MAX_SAFE_INTEGER)
-          : Number.MAX_SAFE_INTEGER;
-
-        if (narrowest === null || spanSeasonLen < narrowestLen) {
-          holder = entry;
-          narrowest = span;
-        }
-      }
-    }
-
-    if (!holder || !narrowest) {
-      return null;
-    }
-
-    const resolvedEpisode = narrowest.inEntry.start + (episodeNumber - narrowest.inSeason.start);
-
-    return {
-      animeId: holder.animeId,
-      episodeNumber: resolvedEpisode,
-      kind: narrowest.kind,
-    };
+    return placeSpecialFromSiblings(siblings, episodeNumber);
   }
 
   public resolveMovie(tmdbId?: string, imdbId?: string, tvdbId?: string): MovieClaim | null {
@@ -424,32 +504,10 @@ export class AniBridgeIndex {
     episodeNumber: number,
   ): { mediaId: number; episodeNumber: number } | null {
     const scopeLetter = kind === 'special' ? 'S' : kind === 'other' ? 'O' : 'R';
-    const targets = this.anilistByAnimeScope.get(`${animeId}:${scopeLetter}`);
-    if (!targets) {
-      return null;
-    }
-
-    for (const target of targets) {
-      for (const [sourceKey, targetVal] of Object.entries(target.mapping)) {
-        const sourceRanges = readAllRanges(sourceKey);
-        const targetDesc = readTarget(String(targetVal));
-        if (!sourceRanges || !targetDesc) continue;
-
-        const pairs = pair(sourceRanges, targetDesc.ranges, targetDesc.ratio);
-        for (const [src, tgt] of pairs) {
-          const last = src.end ?? Number.MAX_SAFE_INTEGER;
-          if (episodeNumber >= src.start && episodeNumber <= last) {
-            const offset = episodeNumber - src.start;
-            return {
-              mediaId: target.anilistMediaId,
-              episodeNumber: tgt.start + offset,
-            };
-          }
-        }
-      }
-    }
-
-    return null;
+    return matchAniListTargets(
+      this.anilistByAnimeScope.get(`${animeId}:${scopeLetter}`),
+      episodeNumber,
+    );
   }
 
   public resolveAniListFromTvdb(
@@ -485,32 +543,7 @@ export class AniBridgeIndex {
     episodeNumber: number,
   ): { mediaId: number; episodeNumber: number } | null {
     const seasonKey = `${showId}:${seasonNumber}`;
-    const targets = seasonMap.get(seasonKey);
-    if (!targets) {
-      return null;
-    }
-
-    for (const target of targets) {
-      for (const [sourceKey, targetVal] of Object.entries(target.mapping)) {
-        const sourceRanges = readAllRanges(sourceKey);
-        const targetDesc = readTarget(String(targetVal));
-        if (!sourceRanges || !targetDesc) continue;
-
-        const pairs = pair(sourceRanges, targetDesc.ranges, targetDesc.ratio);
-        for (const [src, tgt] of pairs) {
-          const last = src.end ?? Number.MAX_SAFE_INTEGER;
-          if (episodeNumber >= src.start && episodeNumber <= last) {
-            const offset = episodeNumber - src.start;
-            return {
-              mediaId: target.anilistMediaId,
-              episodeNumber: tgt.start + offset,
-            };
-          }
-        }
-      }
-    }
-
-    return null;
+    return matchAniListTargets(seasonMap.get(seasonKey), episodeNumber);
   }
 
   public resolveAniListMovie(

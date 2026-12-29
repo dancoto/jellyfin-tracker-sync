@@ -1,12 +1,12 @@
-import { readFileSync } from 'node:fs';
-import { AniBridgeIndex } from './anibridge';
-import { AnimeListIndex } from './animelist';
+import { type AniBridgeLookup } from './anibridge';
+import { type AnimeListLookup } from './animelist';
 import {
   ANIBRIDGE_MAPPINGS_URL,
   ANIME_LISTS_URL,
   getOrDownloadFile,
   type CacheOptions,
 } from './cache';
+import { ensureMappingDb, getMappingDbPath, MappingDatabase } from './mapping-db';
 import type {
   AniBridgeEntry,
   AnimeSeasonSegment,
@@ -48,9 +48,10 @@ export interface ResolverOptions extends CacheOptions {
 export class AnimeResolver {
   private tvdbOverrides: TvdbOverridesIndex | null = null;
   private tvdbOverridesPath?: string;
-  private overrides: AniBridgeIndex | null = null;
-  private aniBridge: AniBridgeIndex | null = null;
-  private animeList: AnimeListIndex | null = null;
+  private overrides: AniBridgeLookup | null = null;
+  private aniBridge: AniBridgeLookup | null = null;
+  private animeList: AnimeListLookup | null = null;
+  private mappingDb: MappingDatabase | null = null;
   private initialized = false;
 
   public async initialize(options: ResolverOptions = {}): Promise<void> {
@@ -59,37 +60,60 @@ export class AnimeResolver {
     this.tvdbOverrides = TvdbOverridesIndex.load(options.tvdbOverridesPath);
     this.overrides = loadOverrides(options.overridesPath);
 
-    // 2. Load AniBridge mappings
+    // 2. Ensure upstream cache files are present / up-to-date
+    let aniBridgePath: string | null = null;
     try {
-      const aniBridgePath = await getOrDownloadFile(
+      aniBridgePath = await getOrDownloadFile(
         'anibridge-mappings.json',
         ANIBRIDGE_MAPPINGS_URL,
         options,
       );
-      if (aniBridgePath) {
-        const content = readFileSync(aniBridgePath, 'utf-8');
-        this.aniBridge = AniBridgeIndex.parse(content);
-        console.log(
-          `AniBridge initialized: ${this.aniBridge.entriesByAnimeId.size} entries across ${this.aniBridge.entriesByTvdb.size} TVDB shows, ${this.aniBridge.moviesByKey.size} movies.`,
-        );
-      }
     } catch (error) {
-      console.error('Failed to initialize AniBridge mappings:', error);
+      console.error('Failed to download AniBridge mappings:', error);
     }
 
-    // 3. Load Anime-Lists fallback if enabled (default true)
+    let animeListPath: string | null = null;
     if (options.enableAnimeListFallback !== false) {
       try {
-        const animeListPath = await getOrDownloadFile('anime-list.xml', ANIME_LISTS_URL, options);
-        if (animeListPath) {
-          const content = readFileSync(animeListPath, 'utf-8');
-          this.animeList = AnimeListIndex.parse(content);
-          console.log(
-            `Anime-Lists initialized: ${this.animeList.entriesByAnimeId.size} entries across ${this.animeList.entriesByTvdb.size} TVDB shows.`,
-          );
+        animeListPath = await getOrDownloadFile('anime-list.xml', ANIME_LISTS_URL, options);
+      } catch (error) {
+        console.error('Failed to download Anime-Lists fallback:', error);
+      }
+    }
+
+    // 3. Build/open SQLite mapping index (rebuilt in a short-lived child process only when source files change)
+    if (aniBridgePath || animeListPath) {
+      try {
+        const dbPath = getMappingDbPath(options.cacheDir);
+        const { rebuilt } = await ensureMappingDb({
+          dbPath,
+          aniBridgePath,
+          animeListPath,
+          forceRebuild: options.forceRefresh,
+        });
+
+        const alreadyOpen = this.mappingDb !== null && this.mappingDb.dbPath === dbPath;
+        if (rebuilt || !alreadyOpen) {
+          const nextDb = new MappingDatabase(dbPath);
+          const previousDb = this.mappingDb;
+          this.mappingDb = nextDb;
+          this.aniBridge = nextDb.aniBridge;
+          this.animeList = nextDb.animeList;
+          previousDb?.close();
+
+          if (nextDb.stats.hasAniBridge) {
+            console.log(
+              `AniBridge initialized (SQLite): ${nextDb.stats.aniBridgeEntries} entries across ${nextDb.stats.aniBridgeTvdbShows} TVDB shows, ${nextDb.stats.aniBridgeMovies} movies.`,
+            );
+          }
+          if (nextDb.stats.hasAnimeList) {
+            console.log(
+              `Anime-Lists initialized (SQLite): ${nextDb.stats.animeListEntries} entries across ${nextDb.stats.animeListTvdbShows} TVDB shows.`,
+            );
+          }
         }
       } catch (error) {
-        console.error('Failed to initialize Anime-Lists fallback:', error);
+        console.error('Failed to initialize SQLite anime mapping database:', error);
       }
     }
 
@@ -114,11 +138,12 @@ export class AnimeResolver {
   }
 
   public setIndices(
-    aniBridge: AniBridgeIndex | null,
-    overrides: AniBridgeIndex | null = null,
-    animeList: AnimeListIndex | null = null,
+    aniBridge: AniBridgeLookup | null,
+    overrides: AniBridgeLookup | null = null,
+    animeList: AnimeListLookup | null = null,
     tvdbOverrides: TvdbOverridesIndex | null = null,
   ): void {
+    this.close();
     this.aniBridge = aniBridge;
     this.overrides = overrides;
     this.animeList = animeList;
@@ -130,7 +155,15 @@ export class AnimeResolver {
     return this.initialized && this.aniBridge !== null;
   }
 
+  public close(): void {
+    if (this.mappingDb) {
+      this.mappingDb.close();
+      this.mappingDb = null;
+    }
+  }
+
   public reset(): void {
+    this.close();
     this.aniBridge = null;
     this.overrides = null;
     this.animeList = null;
@@ -586,7 +619,7 @@ export class AnimeResolver {
   }
 
   private resolveRegularFromIndex(
-    index: AniBridgeIndex | null,
+    index: AniBridgeLookup | null,
     series: SeriesLookupQuery,
     seasonNumber: number,
     episodeNumber: number,
@@ -636,7 +669,7 @@ export class AnimeResolver {
   }
 
   private getSiblingsFromAniBridge(
-    index: AniBridgeIndex,
+    index: AniBridgeLookup,
     series: SeriesLookupQuery,
   ): AniBridgeEntry[] | null {
     if (series.tvdbId) {

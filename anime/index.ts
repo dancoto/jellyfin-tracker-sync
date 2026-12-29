@@ -3,6 +3,7 @@ export * from './range';
 export * from './segments';
 export * from './anibridge';
 export * from './animelist';
+export * from './mapping-db';
 export * from './overrides';
 export * from './tvdb-overrides';
 export * from './cache';
