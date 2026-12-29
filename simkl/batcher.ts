@@ -644,7 +644,17 @@ export const sendSyncPayload = async (
       if (!response.ok) {
         const errorText = await response.text().catch(() => '');
         const isRateLimit = response.status === 400 && errorText.includes('RATE_LIMIT');
-        const isRetryable = isRateLimit || response.status === 429 || response.status >= 500;
+        const isDailyLimit = response.status === 429 && errorText.includes('limit_exceeded');
+        const isRetryable =
+          isRateLimit || (response.status === 429 && !isDailyLimit) || response.status >= 500;
+
+        if (isDailyLimit) {
+          const retryAfter = response.headers.get('retry-after');
+          logger.error(
+            `Simkl daily API quota exceeded (HTTP 429${retryAfter ? `, Retry-After: ${retryAfter}s` : ''}): ${errorText}`,
+          );
+          return { success: false, addedCount: 0, notFoundCount: 0 };
+        }
 
         if (isRetryable && attempt < maxRetries) {
           const delayMs =

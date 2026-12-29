@@ -94,8 +94,8 @@
           >
             📺 {{ simklIdValue() || simkl()?.simklId }}
             <span class="official-sub">
-              @if (simklIdValue() === '' && simkl()?.season === 0) {
-                S0E{{ simkl()?.episode }}
+              @if (override()?.simklSeason === 0 || (simklIdValue() === '' && simkl()?.season === 0)) {
+                S0E{{ simklEpisodeValue() || simkl()?.episode || epNum() }}
               } @else {
                 Ep {{ simklEpisodeValue() || simkl()?.episode || epNum() }}
               }

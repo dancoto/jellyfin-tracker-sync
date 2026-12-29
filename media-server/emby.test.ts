@@ -409,7 +409,7 @@ describe('Emby Media Server Adapter', () => {
                   episodes: 1,
                   statuses: [{ request: { ids: body.anime?.[0]?.ids, type: 'show' } }],
                 },
-                not_found: { movies: [], shows: [], anime: [], episodes: [] },
+                not_found: { movies: [], shows: [], episodes: [] },
               }),
             ),
           );

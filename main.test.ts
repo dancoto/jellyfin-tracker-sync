@@ -123,7 +123,6 @@ describe('Main Webhook Handler', () => {
               added: {
                 movies: isMovie && !isNotFoundTest ? 1 : 0,
                 shows: !isMovie && !isNotFoundTest ? 1 : 0,
-                anime: !isMovie && !isNotFoundTest ? 1 : 0,
                 episodes: !isMovie && !isNotFoundTest ? 1 : 0,
                 statuses: isNotFoundTest
                   ? []
@@ -141,7 +140,6 @@ describe('Main Webhook Handler', () => {
               not_found: {
                 movies: isMovie && isNotFoundTest ? [anilistId] : [],
                 shows: !isMovie && isNotFoundTest ? [anilistId] : [],
-                anime: !isMovie && isNotFoundTest ? [anilistId] : [],
                 episodes: !isMovie && isNotFoundTest ? [anilistId] : [],
               },
             }),

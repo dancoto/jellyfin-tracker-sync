@@ -299,7 +299,47 @@ export const handleSaveOverrides = async (req: Request): Promise<Response> => {
       console.error('Failed reloading AnimeResolver:', err);
     }
 
-    return Response.json({ status: 'saved' });
+    // Return refreshed cache-only Simkl mappings (0 Simkl HTTP calls) so UI updates immediately
+    if (body.tvdbId) {
+      const catShow = catalogShows[body.tvdbId];
+      let simklForShow: SimklShowMappingsMap | undefined;
+      if (catShow && !catShow.isPrivate) {
+        const officialForShow = computeOfficialForShow(body.tvdbId, catShow);
+        const effectiveAnilist = computeEffectiveAnilistForShow(
+          catShow,
+          currentOverrides[body.tvdbId],
+          officialForShow,
+        );
+        simklForShow = defaultSimklResolver.lookupCachedShowSimklMap({
+          tvdbId: body.tvdbId,
+          tmdbId: catShow.tmdbId,
+          isMovie: catShow.isMovie,
+          seasons: catShow.seasons || {},
+          anilistByEpisode: effectiveAnilist,
+        });
+      }
+      return Response.json({ status: 'saved', ...(simklForShow ? { simkl: simklForShow } : {}) });
+    }
+
+    const refreshedSimkl: SimklMappingsMap = {};
+    for (const [id, catShow] of Object.entries(catalogShows)) {
+      if (catShow.isPrivate) continue;
+      const officialForShow = computeOfficialForShow(id, catShow);
+      const effectiveAnilist = computeEffectiveAnilistForShow(
+        catShow,
+        currentOverrides[id],
+        officialForShow,
+      );
+      refreshedSimkl[id] = defaultSimklResolver.lookupCachedShowSimklMap({
+        tvdbId: id,
+        tmdbId: catShow.tmdbId,
+        isMovie: catShow.isMovie,
+        seasons: catShow.seasons || {},
+        anilistByEpisode: effectiveAnilist,
+      });
+    }
+
+    return Response.json({ status: 'saved', simkl: refreshedSimkl });
   } catch (err) {
     console.error('Error saving overrides:', err);
     return Response.json(

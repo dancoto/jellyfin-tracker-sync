@@ -1,4 +1,5 @@
 import {
+  CachedSimklEpisodeInfo,
   CatalogEpisode,
   CatalogShow,
   OfficialEpisodeInfo,
@@ -467,7 +468,8 @@ export function applyEpisodeUpdate(
   seasonNum: string,
   epNum: string,
   field: 'anilistId' | 'anilistEpisode' | 'simklId' | 'simklEpisode',
-  value: string
+  value: string,
+  cachedSimkl?: CachedSimklEpisodeInfo | null
 ): RawTvdbOverrides {
   const { overrides, ep } = ensureEpisodeInOverrides(
     overridesData,
@@ -522,6 +524,15 @@ export function applyEpisodeUpdate(
       const parsed = parseInt(trimmed, 10);
       if (Number.isInteger(parsed) && parsed > 0) {
         ep.simklEpisode = parsed;
+        // Auto-populate simklId (and simklSeason: 0 for inline specials) from cached Simkl match
+        // so editing only the episode number is never dropped by sparse override pruning on save.
+        if (ep.simklId === undefined && cachedSimkl) {
+          ep.simklId = cachedSimkl.simklId;
+          delete ep.skipSimkl;
+          if (cachedSimkl.season === 0) {
+            ep.simklSeason = 0;
+          }
+        }
       }
     }
   }

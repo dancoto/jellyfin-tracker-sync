@@ -202,13 +202,17 @@ export const OverridesStore = signalStore(
         mergeMap((tvdbId) => {
           const show = store.overridesData()[tvdbId] || { title: '', seasons: {} };
           return api.saveShow(tvdbId, show).pipe(
-            tap(() => {
+            tap((res) => {
               const updatedSaved = {
                 ...store.savedOverridesData(),
                 [tvdbId]: store.overridesData()[tvdbId],
               };
+              const updatedSimkl = res.simkl
+                ? { ...store.simklData(), [tvdbId]: res.simkl }
+                : store.simklData();
               patchState(store, {
                 savedOverridesData: updatedSaved,
+                simklData: updatedSimkl,
                 dirtyShows: store.dirtyShows().filter((id) => id !== tvdbId),
               });
               const catShow = store.catalogData()[tvdbId];
@@ -231,9 +235,10 @@ export const OverridesStore = signalStore(
         tap(() => patchState(store, { isSaving: true })),
         switchMap(() =>
           api.saveOverrides(store.overridesData()).pipe(
-            tap(() => {
+            tap((res) => {
               patchState(store, {
                 savedOverridesData: store.overridesData(),
+                ...(res.simkl ? { simklData: res.simkl } : {}),
                 dirtyShows: [],
                 isSaving: false,
               });
@@ -430,6 +435,8 @@ export const OverridesStore = signalStore(
         value: string;
       }
     ) => {
+      const cachedSimkl =
+        store.simklData()[tvdbId]?.[payload.seasonNum]?.[payload.epNum] ?? null;
       const updatedOverrides = applyEpisodeUpdate(
         store.overridesData(),
         store.catalogData(),
@@ -437,7 +444,8 @@ export const OverridesStore = signalStore(
         payload.seasonNum,
         payload.epNum,
         payload.field,
-        payload.value
+        payload.value,
+        cachedSimkl
       );
       patchState(store, { overridesData: updatedOverrides });
       markDirty(tvdbId);

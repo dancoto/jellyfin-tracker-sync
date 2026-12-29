@@ -462,4 +462,32 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
     expect(postedBodies[1].shows[0].seasons[0].number).toBe(2);
     expect(postedBodies[1].shows[0].seasons[0].episodes[0].number).toBe(4);
   });
+
+  test('sendSyncPayload should NOT retry on HTTP 429 daily user_limit_exceeded', async () => {
+    let callCount = 0;
+    fetchMock = mock(() => {
+      callCount++;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            error: 'user_limit_exceeded',
+            code: 429,
+            message: 'Daily limit reached',
+          }),
+          { status: 429, headers: { 'retry-after': '14400' } },
+        ),
+      );
+    });
+    global.fetch = fetchMock as any;
+
+    const result = await sendSyncPayload(
+      { anime: [{ ids: { simkl: 39687 }, episodes: [{ number: 1 }] }] },
+      'test-token',
+      new Map(),
+      3,
+    );
+
+    expect(result.success).toBe(false);
+    expect(callCount).toBe(1);
+  });
 });
