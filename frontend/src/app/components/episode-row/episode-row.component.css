@@ -1,6 +1,5 @@
 :host {
   display: table-row;
-  height: 44px;
 }
 
 :host(.skipped-anilist-row) td {
@@ -16,7 +15,7 @@
 }
 
 td {
-  padding: 0.3rem 0.5rem;
+  padding: 0.45rem 0.5rem;
   font-size: 0.8125rem;
   border-bottom: 1px solid var(--card-border);
   vertical-align: middle;
@@ -25,12 +24,15 @@ td {
 .ep-num {
   font-weight: 700;
   color: #fff;
-  width: 55px;
   white-space: nowrap;
 }
 
 .disk-col {
-  width: 45px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.reset-col {
   text-align: center;
   white-space: nowrap;
 }
@@ -53,10 +55,28 @@ td {
 
 .ep-name {
   color: var(--text);
-  max-width: 250px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tracker-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.tracker-top {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 22px;
+}
+
+.tracker-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 .official-sub {
@@ -69,15 +89,15 @@ td {
   color: #38bdf8;
   border: 1px solid rgba(56, 189, 248, 0.3);
   font-family: monospace;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   text-decoration: none;
-  padding: 0 0.45rem;
+  padding: 0 0.4rem;
   border-radius: 4px;
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  height: 24px;
-  line-height: 24px;
+  gap: 0.25rem;
+  height: 22px;
+  line-height: 22px;
   box-sizing: border-box;
   transition: background 0.15s;
   white-space: nowrap;
@@ -87,37 +107,61 @@ td {
   background: rgba(56, 189, 248, 0.25);
 }
 
+.badge-simkl-ep {
+  background: rgba(250, 204, 21, 0.12);
+  color: #facc15;
+  border: 1px solid rgba(250, 204, 21, 0.3);
+  font-family: monospace;
+  font-size: 0.72rem;
+  text-decoration: none;
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 22px;
+  line-height: 22px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+
+.badge-simkl-ep:hover {
+  background: rgba(250, 204, 21, 0.22);
+}
+
+.badge-simkl-ep.badge-simkl-override {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
 .badge-none {
   background: rgba(255, 255, 255, 0.05);
   color: #64748b;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 0.75rem;
-  padding: 0 0.45rem;
+  font-size: 0.72rem;
+  padding: 0 0.4rem;
   border-radius: 4px;
-  height: 24px;
-  line-height: 24px;
+  height: 22px;
+  line-height: 22px;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-}
-
-.id-input-group {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
+  white-space: nowrap;
 }
 
 .id-input {
   background: var(--input-bg);
   border: 1px solid var(--card-border);
   color: #fff;
-  padding: 0 0.45rem;
+  padding: 0 0.4rem;
   height: 26px;
   line-height: 26px;
   border-radius: 4px;
-  font-size: 0.8125rem;
+  font-size: 0.8rem;
   font-family: monospace;
-  width: 100px;
+  width: 92px;
   box-sizing: border-box;
   outline: none;
   transition: border-color 0.2s;
@@ -133,18 +177,18 @@ td {
 }
 
 .ep-sub-input {
-  width: 55px;
+  width: 52px;
 }
 
 .override-pill {
   display: inline-flex;
   align-items: center;
-  padding: 0 0.45rem;
-  height: 24px;
-  line-height: 24px;
+  padding: 0 0.4rem;
+  height: 22px;
+  line-height: 22px;
   box-sizing: border-box;
   border-radius: 4px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -179,17 +223,10 @@ td {
   border: 1px solid rgba(192, 132, 252, 0.3);
 }
 
-.row-actions {
-  display: flex;
-  gap: 0.35rem;
-  align-items: center;
-  justify-content: center;
-}
-
 button.action-btn {
   height: 26px;
   line-height: 26px;
-  padding: 0 0.5rem;
+  padding: 0 0.45rem;
   font-size: 0.72rem;
   font-weight: 500;
   border-radius: 4px;
@@ -197,57 +234,17 @@ button.action-btn {
   letter-spacing: normal;
 }
 
+button.action-btn.compact-btn {
+  padding: 0 0.4rem;
+}
+
+button.action-btn.icon-only-btn {
+  padding: 0 0.4rem;
+  min-width: 28px;
+}
+
 button.action-btn.btn-anilist-skipped {
   color: #c084fc;
   border-color: rgba(192, 132, 252, 0.4);
   background: rgba(192, 132, 252, 0.1);
-}
-
-.simkl-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.simkl-badge-row {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.badge-simkl-ep {
-  background: rgba(250, 204, 21, 0.12);
-  color: #facc15;
-  border: 1px solid rgba(250, 204, 21, 0.3);
-  font-family: monospace;
-  font-size: 0.72rem;
-  text-decoration: none;
-  padding: 0 0.4rem;
-  border-radius: 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  height: 22px;
-  line-height: 22px;
-  box-sizing: border-box;
-  white-space: nowrap;
-  transition: background 0.15s;
-}
-
-.badge-simkl-ep:hover {
-  background: rgba(250, 204, 21, 0.22);
-}
-
-.badge-simkl-ep.badge-simkl-override {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fbbf24;
-  border-color: rgba(245, 158, 11, 0.45);
-}
-
-.simkl-id-input {
-  width: 88px;
-}
-
-button.action-btn.simkl-skip-btn {
-  padding: 0 0.35rem;
 }

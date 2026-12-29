@@ -12,6 +12,7 @@ import {
 } from '../models/types';
 import {
   applyBatchSeasonOverride,
+  applyBatchSimklSeasonOverride,
   applyEpisodeUpdate,
   applyOfficialEpisode,
   applyOfficialSeasonOverride,
@@ -530,6 +531,25 @@ export const OverridesStore = signalStore(
       );
     };
 
+    const applyBatchSimklSeason = (
+      tvdbId: string,
+      payload: { seasonNum: string; simklId: number }
+    ) => {
+      const updatedOverrides = applyBatchSimklSeasonOverride(
+        store.overridesData(),
+        store.catalogData(),
+        tvdbId,
+        payload.seasonNum,
+        payload.simklId
+      );
+      patchState(store, { overridesData: updatedOverrides });
+      markDirty(tvdbId);
+      showToast(
+        `Applied Simkl ID ${payload.simklId} to Season ${payload.seasonNum}`,
+        'success'
+      );
+    };
+
     const applyOfficialSeason = (
       tvdbId: string,
       payload: { seasonNum: string }
@@ -608,6 +628,7 @@ export const OverridesStore = signalStore(
       toggleSkipSimklEpisode,
       clearOverrideEpisode,
       applyBatchSeason,
+      applyBatchSimklSeason,
       applyOfficialSeason,
       skipUnmappedSeason,
       toggleCard,

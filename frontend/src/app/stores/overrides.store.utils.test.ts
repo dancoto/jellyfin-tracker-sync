@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   applyBatchSeasonOverride,
+  applyBatchSimklSeasonOverride,
   applyEpisodeUpdate,
   applyOfficialEpisode,
   applyOfficialSeasonOverride,
@@ -490,6 +491,16 @@ describe('OverridesStore Utils', () => {
       expect(eps?.['1']?.anilistId).toBe(54321);
       expect(eps?.['2']?.anilistId).toBe(54321);
       expect(eps?.['3']?.anilistId).toBe(54321);
+    });
+
+    it('applyBatchSimklSeasonOverride applies simklId to all episodes without clobbering AniList overrides', () => {
+      const withAnilist = applyBatchSeasonOverride(sampleOverrides, sampleCatalog, '12345', '1', 54321);
+      const batchSimkl = applyBatchSimklSeasonOverride(withAnilist, sampleCatalog, '12345', '1', 39687);
+      const eps = batchSimkl['12345'].seasons?.['1']?.episodes;
+      expect(eps?.['1']?.simklId).toBe(39687);
+      expect(eps?.['2']?.simklId).toBe(39687);
+      expect(eps?.['3']?.simklId).toBe(39687);
+      expect(eps?.['1']?.anilistId).toBe(54321);
     });
 
     it('applyOfficialSeasonOverride applies available official mappings', () => {

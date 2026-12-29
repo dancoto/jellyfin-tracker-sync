@@ -194,6 +194,12 @@ const extractRelations = (rawRelations: unknown): SimklCachedRelation[] | undefi
   return out.length > 0 ? out : undefined;
 };
 
+const isStandaloneSpecialType = (animeType?: string): boolean =>
+  animeType === 'ova' ||
+  animeType === 'special' ||
+  animeType === 'movie' ||
+  animeType === 'ona';
+
 const isNumericId = (id?: string): boolean => Boolean(id && /^\d+$/.test(id.trim()));
 
 export class SimklResolver {
@@ -595,10 +601,7 @@ export class SimklResolver {
     if (query.anilistId !== undefined) {
       const entry = cache.getEntryByAnilistId(query.anilistId);
       if (entry) {
-        const isStandaloneSpecial =
-          entry.animeType === 'ova' ||
-          entry.animeType === 'special' ||
-          entry.animeType === 'movie';
+        const isStandaloneSpecial = isStandaloneSpecialType(entry.animeType);
         // Only trust direct AniList match for S0 if it points to a standalone OVA/special/movie,
         // or if this is a regular episode.
         if (!query.isSpecial || isStandaloneSpecial) {
@@ -766,10 +769,7 @@ export class SimklResolver {
           });
           if (entry && entry.anilistId === query.anilistId) {
             cache.setLookup(lookupKey, entry.simklId);
-            const isStandaloneSpecial =
-              entry.animeType === 'ova' ||
-              entry.animeType === 'special' ||
-              entry.animeType === 'movie';
+            const isStandaloneSpecial = isStandaloneSpecialType(entry.animeType);
             if (!query.isSpecial || isStandaloneSpecial) {
               return {
                 simklId: entry.simklId,
@@ -1294,10 +1294,7 @@ export class SimklResolver {
         if (!match && anilistInfo?.anilistId) {
           const entry = getAnilistEntry(anilistInfo.anilistId);
           if (entry) {
-            const isStandaloneSpecial =
-              entry.animeType === 'ova' ||
-              entry.animeType === 'special' ||
-              entry.animeType === 'movie';
+            const isStandaloneSpecial = isStandaloneSpecialType(entry.animeType);
             if (seasonNum !== 0 || isStandaloneSpecial) {
               match = {
                 simklId: entry.simklId,

@@ -60,23 +60,42 @@ export class EpisodeRowComponent {
 
   statusPill = computed(() => {
     if (this.isAniListSkipped()) {
-      return { text: '🌸 Skipped', class: 'skipped', title: 'AniList scrobbling skipped for this episode' };
+      return { text: 'Skipped', class: 'skipped', title: 'AniList scrobbling skipped for this episode' };
     }
     const ovr = this.override();
     const off = this.official();
     if (ovr && typeof ovr.anilistId === 'number') {
       if (off && off.anilistId === ovr.anilistId && off.anilistEpisode === ovr.anilistEpisode) {
-        return { text: '✓ Matches Official', class: 'match', title: 'Matches official AniList mapping' };
+        return { text: '✓ Matches', class: 'match', title: 'Matches official AniList mapping' };
       }
-      return { text: '⚡ Overridden', class: 'custom', title: 'Manual override set (differs from official)' };
+      return { text: '⚡ Custom', class: 'custom', title: 'Manual AniList override set (differs from official)' };
     }
     if (ovr && ovr.anilistId === null) {
-      return { text: '∅ Missing', class: 'missing', title: 'Explicitly unmapped' };
+      return { text: '∅ Unmapped', class: 'missing', title: 'Explicitly unmapped' };
     }
     if (off) {
-      return { text: '✓ Using Official', class: 'using-official', title: `Using official mapping (${off.anilistId})` };
+      return { text: '✓ Official', class: 'using-official', title: `Using official mapping (${off.anilistId})` };
     }
-    return { text: '🌸 Missing', class: 'missing', title: 'No AniList mapping exists' };
+    return { text: 'Missing', class: 'missing', title: 'No AniList mapping exists' };
+  });
+
+  simklStatusPill = computed(() => {
+    if (this.isSimklSkipped()) {
+      return { text: 'Skipped', class: 'skipped', title: 'Simkl scrobbling skipped for this episode' };
+    }
+    const ovr = this.override();
+    if (ovr && typeof ovr.simklId === 'number') {
+      return { text: '⚡ Custom', class: 'custom', title: 'Manual Simkl override set' };
+    }
+    const cached = this.simkl();
+    if (cached) {
+      return {
+        text: cached.matchSource,
+        class: 'using-official',
+        title: `Cached Simkl match resolved via ${cached.matchSource}`,
+      };
+    }
+    return null;
   });
 
   idInputPlaceholder = computed(() => {

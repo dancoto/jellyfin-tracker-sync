@@ -218,55 +218,79 @@
           </div>
 
           <div class="batch-fill-bar">
-            <span class="batch-label">🌸 Batch Fill Season {{ season.seasonNum }}:</span>
-            <input
-              type="number"
-              class="id-input"
-              placeholder="AniList ID"
-              [attr.aria-label]="'AniList ID to apply across Season ' + season.seasonNum"
-              [value]="batchInputs()[season.seasonNum] || ''"
-              (input)="updateBatchInput(season.seasonNum, $event)"
-              (keyup.enter)="handleApplyBatch(season.seasonNum)"
-            />
-            <button
-              mat-stroked-button
-              class="batch-btn"
-              (click)="handleApplyBatch(season.seasonNum)"
-            >
-              Apply to Season
-            </button>
-            <button
-              mat-stroked-button
-              class="batch-btn"
-              matTooltip="Copy official AniList mappings for all episodes in this season"
-              (click)="applyOfficialSeason.emit({ seasonNum: season.seasonNum })"
-            >
-              📋 Apply Official to Season
-            </button>
-            <button
-              mat-stroked-button
-              class="batch-btn"
-              matTooltip="Mark all unmapped episodes in this season as skipped for AniList"
-              (click)="skipUnmappedSeason.emit({ seasonNum: season.seasonNum })"
-            >
-              🌸 Skip Unmapped
-            </button>
+            <div class="batch-group">
+              <span class="batch-label">🌸 AniList:</span>
+              <input
+                type="number"
+                class="id-input"
+                placeholder="AniList ID"
+                [attr.aria-label]="'AniList ID to apply across Season ' + season.seasonNum"
+                [value]="batchInputs()[season.seasonNum] || ''"
+                (input)="updateBatchInput(season.seasonNum, $event)"
+                (keyup.enter)="handleApplyBatch(season.seasonNum)"
+              />
+              <button
+                mat-stroked-button
+                class="batch-btn"
+                (click)="handleApplyBatch(season.seasonNum)"
+              >
+                Apply
+              </button>
+              <button
+                mat-stroked-button
+                class="batch-btn"
+                matTooltip="Copy official AniList mappings for all episodes in this season"
+                (click)="applyOfficialSeason.emit({ seasonNum: season.seasonNum })"
+              >
+                📋 Official
+              </button>
+              <button
+                mat-stroked-button
+                class="batch-btn"
+                matTooltip="Mark all unmapped episodes in this season as skipped for AniList"
+                (click)="skipUnmappedSeason.emit({ seasonNum: season.seasonNum })"
+              >
+                🌸 Skip Unmapped
+              </button>
+            </div>
+            @if (!show().isPrivate) {
+              <span class="batch-divider" aria-hidden="true"></span>
+              <div class="batch-group">
+                <span class="batch-label">📺 Simkl:</span>
+                <input
+                  type="number"
+                  class="id-input"
+                  placeholder="Simkl ID"
+                  [attr.aria-label]="'Simkl ID to apply across Season ' + season.seasonNum"
+                  [value]="batchSimklInputs()[season.seasonNum] || ''"
+                  (input)="updateBatchSimklInput(season.seasonNum, $event)"
+                  (keyup.enter)="handleApplyBatchSimkl(season.seasonNum)"
+                />
+                <button
+                  mat-stroked-button
+                  class="batch-btn"
+                  matTooltip="Apply this Simkl ID across all episodes in this season"
+                  (click)="handleApplyBatchSimkl(season.seasonNum)"
+                >
+                  Apply
+                </button>
+              </div>
+            }
           </div>
 
           <table class="ep-table">
             <thead>
               <tr>
-                <th scope="col" style="width: 50px;">Ep</th>
+                <th scope="col" style="width: 48px;">Ep</th>
                 @if (!isMovie()) {
-                  <th scope="col" style="width: 45px; text-align: center;">Disk</th>
+                  <th scope="col" style="width: 40px; text-align: center;">Disk</th>
                 }
-                <th scope="col" style="min-width: 180px;">Title</th>
-                <th scope="col" style="width: 170px;">Official AniList</th>
-                <th scope="col" style="width: 245px;">Override AniList</th>
+                <th scope="col">Title</th>
+                <th scope="col" style="width: 315px;">AniList</th>
                 @if (!show().isPrivate) {
-                  <th scope="col" style="width: 250px;">Simkl (1:1)</th>
+                  <th scope="col" style="width: 280px;">Simkl</th>
                 }
-                <th scope="col" style="width: 220px; text-align: center;">Actions</th>
+                <th scope="col" style="width: 58px; text-align: center;">Reset</th>
               </tr>
             </thead>
             <tbody>

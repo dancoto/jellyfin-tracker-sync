@@ -87,6 +87,7 @@ export class SeriesCardComponent {
   toggleSkipSimklEpisode = output<{ seasonNum: string; epNum: string }>();
   clearOverrideEpisode = output<{ seasonNum: string; epNum: string }>();
   applyBatchSeason = output<{ seasonNum: string; anilistId: number }>();
+  applyBatchSimklSeason = output<{ seasonNum: string; simklId: number }>();
   applyOfficialSeason = output<{ seasonNum: string }>();
   skipUnmappedSeason = output<{ seasonNum: string }>();
 
@@ -118,6 +119,7 @@ export class SeriesCardComponent {
   });
 
   batchInputs = signal<Record<string, string>>({});
+  batchSimklInputs = signal<Record<string, string>>({});
 
   onExpandedChange(expanded: boolean) {
     if (expanded !== this.isOpen()) {
@@ -309,14 +311,30 @@ export class SeriesCardComponent {
     const val = this.batchInputs()[seasonNum]?.trim();
     if (!val) return;
     const num = parseInt(val, 10);
-    if (Number.isInteger(num)) {
+    if (Number.isInteger(num) && num > 0) {
       this.applyBatchSeason.emit({ seasonNum, anilistId: num });
       this.batchInputs.update(current => ({ ...current, [seasonNum]: '' }));
     }
   }
 
+  updateBatchSimklInput(seasonNum: string, event: Event) {
+    const value = (event.target as HTMLInputElement).value;
+    this.batchSimklInputs.update(current => ({ ...current, [seasonNum]: value }));
+  }
+
+  handleApplyBatchSimkl(seasonNum: string) {
+    const val = this.batchSimklInputs()[seasonNum]?.trim();
+    if (!val) return;
+    const num = parseInt(val, 10);
+    if (Number.isInteger(num) && num > 0) {
+      this.applyBatchSimklSeason.emit({ seasonNum, simklId: num });
+      this.batchSimklInputs.update(current => ({ ...current, [seasonNum]: '' }));
+    }
+  }
+
   handleCancel() {
     this.batchInputs.set({});
+    this.batchSimklInputs.set({});
     this.cancelSeries.emit(this.tvdbId());
   }
 }

@@ -675,6 +675,40 @@ export function applyBatchSeasonOverride(
 }
 
 /**
+ * Pure function to apply a single Simkl ID across all episodes in a season without altering AniList fields.
+ */
+export function applyBatchSimklSeasonOverride(
+  overridesData: RawTvdbOverrides,
+  catalogData: Record<string, CatalogShow>,
+  tvdbId: string,
+  seasonNum: string,
+  simklId: number
+): RawTvdbOverrides {
+  const season = catalogData[tvdbId]?.seasons?.[seasonNum];
+  if (!season || !season.episodes) return overridesData;
+
+  const overrides: RawTvdbOverrides = structuredClone(overridesData);
+  for (const [epNum] of Object.entries(season.episodes)) {
+    if (!overrides[tvdbId]) {
+      overrides[tvdbId] = { title: catalogData[tvdbId]?.title || '', seasons: {} };
+    }
+    if (!overrides[tvdbId].seasons) overrides[tvdbId].seasons = {};
+    if (!overrides[tvdbId].seasons![seasonNum]) {
+      overrides[tvdbId].seasons![seasonNum] = { episodes: {} };
+    }
+    if (!overrides[tvdbId].seasons![seasonNum].episodes) {
+      overrides[tvdbId].seasons![seasonNum].episodes = {};
+    }
+
+    const ep = overrides[tvdbId].seasons![seasonNum].episodes![epNum] || {};
+    ep.simklId = simklId;
+    delete ep.skipSimkl;
+    overrides[tvdbId].seasons![seasonNum].episodes![epNum] = ep;
+  }
+  return overrides;
+}
+
+/**
  * Pure function to apply official mappings across an entire season.
  */
 export function applyOfficialSeasonOverride(
