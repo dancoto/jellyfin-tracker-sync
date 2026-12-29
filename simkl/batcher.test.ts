@@ -244,11 +244,11 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
     expect(meta?.isSpecial).toBe(false);
   });
 
-  test('sendSyncPayload should suppress apprise alert for not_found specials, but notify for regular episodes', async () => {
+  test('sendSyncPayload should suppress apprise alert for non-anime specials, but notify for anime specials and regular episodes', async () => {
     appConfig.apprise = { url: 'http://apprise.test/notify/apprise', tag: 'mapping' };
-    const appriseCalls: string[] = [];
+    const appriseBodies: Array<{ title: string; body: string }> = [];
 
-    fetchMock = mock((url: string | URL) => {
+    fetchMock = mock((url: string | URL, init?: RequestInit) => {
       const u = url.toString();
       if (u.includes('api.simkl.com')) {
         return Promise.resolve(
@@ -256,7 +256,10 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
             JSON.stringify({
               added: { movies: 0, shows: 0, episodes: 0 },
               not_found: {
-                shows: [{ ids: { anilist: '7740' }, title: 'Special Show' }],
+                shows: [
+                  { ids: { tvdb: '1111' }, title: 'Standard TV Special' },
+                  { ids: { simkl: 45018 }, title: 'Queen Blade Special' },
+                ],
                 episodes: [{ ids: { anilist: '9999' }, title: 'Regular Show' }],
               },
             }),
@@ -264,7 +267,7 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
         );
       }
       if (u.includes('apprise.test')) {
-        appriseCalls.push(u);
+        appriseBodies.push(JSON.parse(String(init?.body ?? '{}')));
         return Promise.resolve(new Response(JSON.stringify({ ok: true })));
       }
       return Promise.resolve(new Response('ok'));
@@ -272,13 +275,22 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
     global.fetch = fetchMock as any;
 
     const notFoundMap = new Map();
-    notFoundMap.set('7740', {
-      id: '7740',
+    notFoundMap.set('1111', {
+      id: '1111',
+      title: 'Breaking Bad - Making Of',
+      link: 'https://simkl.com/search/?q=Breaking%20Bad',
+      mediaType: 'series',
+      isAnime: false,
+      isSpecial: true,
+    });
+    notFoundMap.set('45018', {
+      id: '45018',
       title: 'Queen Blade Special',
-      link: 'https://anilist.co/anime/7740',
+      link: 'https://simkl.com/anime/45018',
       mediaType: 'anime special',
       isAnime: true,
       isSpecial: true,
+      simklId: 45018,
     });
     notFoundMap.set('9999', {
       id: '9999',
@@ -291,8 +303,9 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
 
     await sendSyncPayload(
       {
+        shows: [{ ids: { tvdb: '1111' }, seasons: [{ number: 0, episodes: [{ number: 1 }] }] }],
         anime: [
-          { ids: { anilist: '7740' }, episodes: [{ number: 1 }] },
+          { ids: { simkl: 45018 }, episodes: [{ number: 1 }] },
           { ids: { anilist: '9999' }, episodes: [{ number: 1 }] },
         ],
       },
@@ -300,8 +313,12 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
       notFoundMap,
     );
 
-    // Only the regular episode (9999) should trigger an Apprise call, NOT the special (7740)!
-    expect(appriseCalls.length).toBe(1);
+    // Anime special (45018) and regular episode (9999) should notify; non-anime special (1111) stays suppressed
+    expect(appriseBodies.length).toBe(2);
+    expect(appriseBodies.map((b) => b.title)).toEqual([
+      'Failed to update Simkl for anime special',
+      'Failed to update Simkl for anime series',
+    ]);
   });
 
   test('buildSyncPayload should send clean integer ids.simkl for direct Simkl matches (regular, Bucket 1 OVA, Bucket 2 inline S0, and movies)', () => {

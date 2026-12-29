@@ -4,7 +4,11 @@ import { type NormalizedPlaybackEvent } from '../media-server';
 import { logger } from '../shared/logger';
 import { enqueueScrobble } from '../simkl/batcher';
 import { defaultSimklResolver } from '../simkl/resolver';
-import { handleMissingAnimeMapping, handleMissingAnimeMovieMapping } from './alerts';
+import {
+  handleMissingAnimeMapping,
+  handleMissingAnimeMovieMapping,
+  handleMissingSimklSpecialMapping,
+} from './alerts';
 import { enqueueStandardEpisode, enqueueStandardMovie } from './standard-pipeline';
 
 export interface AnimePipelineOptions {
@@ -177,6 +181,14 @@ export const processAnimeEpisodeScrobble = async (
         } else if (isSpecial) {
           logger.info(
             `[Simkl] Skipping unmapped anime special "${event.seriesName ?? event.name}" (S0E${ep}) - No 1:1 Simkl mapping found.`,
+          );
+          handleMissingSimklSpecialMapping(
+            event,
+            seriesProviderIds.tvdb,
+            event.seasonNumber,
+            ep,
+            resolved,
+            isPrivate,
           );
         } else if (effectiveAnilistId !== undefined) {
           console.log(

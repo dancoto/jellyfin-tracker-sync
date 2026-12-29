@@ -1809,4 +1809,150 @@ describe('Main Webhook Handler', () => {
       expect(syncMock).not.toHaveBeenCalled();
     });
   });
+
+  describe('Simkl Special Mapping Alerts', () => {
+    test('should send apprise notification and add to overrides when anime special has AniList mapping but no 1:1 Simkl mapping', async () => {
+      const tvdbOverrides = TvdbOverridesIndex.parse({
+        '87491': {
+          title: "Queen's Blade",
+          seasons: {
+            '0': {
+              episodes: {
+                '7': { anilistId: 6704, anilistEpisode: 1 },
+              },
+            },
+          },
+        },
+      });
+      defaultAnimeResolver.setIndices(null, null, null, tvdbOverrides);
+
+      await handleWebhook({
+        NotificationUsername: 'test-user',
+        ItemType: 'Episode',
+        Name: 'Unmapped Simkl OVA',
+        SeriesName: "Queen's Blade",
+        LibraryName: 'Anime Shows',
+        SeasonNumber: 0,
+        EpisodeNumber: 7,
+        NotificationType: 'PlaybackStop',
+        RunTimeTicks: 1000,
+        PlaybackPositionTicks: 900,
+        Series_Provider_tvdb: '87491',
+      } as any);
+
+      const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+        c[0].toString().includes('http://apprise-mock'),
+      );
+      expect(appriseCalls.length).toBe(1);
+      const body = JSON.parse(appriseCalls[0][1].body);
+      expect(body.title).toBe("Missing Simkl Special Mapping: Queen's Blade");
+      expect(body.body).toContain('Episode: S0E7');
+      expect(body.body).toContain('AniList: 6704');
+      expect(body.body).toContain('Missing: Simkl (1:1 special mapping)');
+
+      // Simkl history should NOT be called for unmapped special, while AniList still scrobbles
+      const simklHistoryCalls = fetchMock.mock.calls.filter((c: any) =>
+        c[0].toString().includes('api.simkl.com/sync/history'),
+      );
+      expect(simklHistoryCalls.length).toBe(0);
+    });
+
+    test('should NOT send Simkl special apprise notification for private anime libraries', async () => {
+      appConfig.jellyfin = {
+        ...appConfig.jellyfin!,
+        private_anime_libraries: ['Other Anime'],
+      };
+      const tvdbOverrides = TvdbOverridesIndex.parse({
+        '87491': {
+          title: "Queen's Blade",
+          seasons: {
+            '0': {
+              episodes: {
+                '7': { anilistId: 6704, anilistEpisode: 1 },
+              },
+            },
+          },
+        },
+      });
+      defaultAnimeResolver.setIndices(null, null, null, tvdbOverrides);
+
+      await handleWebhook({
+        NotificationUsername: 'test-user',
+        ItemType: 'Episode',
+        Name: 'Private Unmapped Simkl OVA',
+        SeriesName: "Queen's Blade",
+        LibraryName: 'Other Anime',
+        SeasonNumber: 0,
+        EpisodeNumber: 7,
+        NotificationType: 'PlaybackStop',
+        RunTimeTicks: 1000,
+        PlaybackPositionTicks: 900,
+        Series_Provider_tvdb: '87491',
+      } as any);
+
+      const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+        c[0].toString().includes('http://apprise-mock'),
+      );
+      expect(appriseCalls.length).toBe(0);
+    });
+
+    test('should NOT send Simkl special apprise notification when skipSimkl is true', async () => {
+      const tvdbOverrides = TvdbOverridesIndex.parse({
+        '87491': {
+          title: "Queen's Blade",
+          seasons: {
+            '0': {
+              episodes: {
+                '7': { anilistId: 6704, anilistEpisode: 1, skipSimkl: true },
+              },
+            },
+          },
+        },
+      });
+      defaultAnimeResolver.setIndices(null, null, null, tvdbOverrides);
+
+      await handleWebhook({
+        NotificationUsername: 'test-user',
+        ItemType: 'Episode',
+        Name: 'Skipped Simkl OVA',
+        SeriesName: "Queen's Blade",
+        LibraryName: 'Anime Shows',
+        SeasonNumber: 0,
+        EpisodeNumber: 7,
+        NotificationType: 'PlaybackStop',
+        RunTimeTicks: 1000,
+        PlaybackPositionTicks: 900,
+        Series_Provider_tvdb: '87491',
+      } as any);
+
+      const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+        c[0].toString().includes('http://apprise-mock'),
+      );
+      expect(appriseCalls.length).toBe(0);
+    });
+
+    test('should NOT send duplicate Simkl special notification when AniList mapping is also missing', async () => {
+      await handleWebhook({
+        NotificationUsername: 'test-user',
+        ItemType: 'Episode',
+        Name: 'TVDB Promo Trailer',
+        SeriesName: 'Unknown Special Anime',
+        LibraryName: 'Anime Shows',
+        SeasonNumber: 0,
+        EpisodeNumber: 99,
+        NotificationType: 'PlaybackStop',
+        RunTimeTicks: 1000,
+        PlaybackPositionTicks: 900,
+        Series_Provider_tvdb: '555444',
+      } as any);
+
+      const appriseCalls = fetchMock.mock.calls.filter((c: any) =>
+        c[0].toString().includes('http://apprise-mock'),
+      );
+      // Only the standard Missing Anime Mapping (AniList) alert should fire, NOT a second Simkl Special alert
+      expect(appriseCalls.length).toBe(1);
+      const body = JSON.parse(appriseCalls[0][1].body);
+      expect(body.title).toContain('Missing Anime Mapping');
+    });
+  });
 });

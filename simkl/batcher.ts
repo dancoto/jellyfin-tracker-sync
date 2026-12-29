@@ -749,9 +749,9 @@ export const sendSyncPayload = async (
 
       // Notify for items that had no fallback retry
       for (const meta of unresolvedNotFoundMetas) {
-        if (meta.isSpecial) {
+        if (meta.isSpecial && !meta.isAnime) {
           logger.debug(
-            `[Batch Scrobble] Suppressing Simkl failure notification for special: ${meta.title} (${meta.id})`,
+            `[Batch Scrobble] Suppressing Simkl failure notification for non-anime special: ${meta.title} (${meta.id})`,
           );
         } else {
           sendNotification({
