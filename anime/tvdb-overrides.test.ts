@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { AniBridgeIndex } from './anibridge';
 import { AnimeResolver } from './resolver';
 import { TvdbOverridesIndex, type RawTvdbOverrides } from './tvdb-overrides';
 
@@ -85,9 +86,10 @@ describe('TVDB Overrides Index & Resolver Integration', () => {
     };
     const tvdbOverrides = TvdbOverridesIndex.parse(customData);
     const epOverride = tvdbOverrides.getEpisodeOverride('55555', 0, 1);
-    expect(epOverride).toEqual({
+    expect(epOverride).toMatchObject({
       skip: false,
       skipAniList: true,
+      skipSimkl: false,
       isExplicitNull: false,
       anilistId: undefined,
       anilistEpisode: undefined,
@@ -247,5 +249,48 @@ describe('TVDB Overrides Index & Resolver Integration', () => {
     expect(override).not.toBeNull();
     expect(override?.anilistId).toBe(998877);
     expect(override?.anilistEpisode).toBe(1);
+  });
+
+  test('should resolve manual simklId/simklEpisode and skipSimkl while preserving official AniList mapping', () => {
+    const aniBridge = AniBridgeIndex.parse({
+      'anidb:9541:R': {
+        'tvdb_show:267440:s1': { '1-25': '1-25' },
+        'anilist:16498': { '1-25': '1-25' },
+      },
+    });
+    const tvdbOverrides = TvdbOverridesIndex.parse({
+      '267440': {
+        title: 'Attack on Titan',
+        seasons: {
+          '1': {
+            episodes: {
+              '1': { simklId: 39687, simklEpisode: 1 },
+              '2': { skipSimkl: true },
+            },
+          },
+          '0': {
+            episodes: {
+              '1': { simklId: 38688, simklSeason: 1, simklEpisode: 1, skipAniList: true },
+            },
+          },
+        },
+      },
+    });
+
+    const resolver = new AnimeResolver();
+    resolver.setIndices(aniBridge, null, null, tvdbOverrides);
+
+    const ep1 = resolver.resolveEpisode({ tvdbId: '267440' }, 1, 1);
+    expect(ep1?.anilist).toEqual({ mediaId: 16498, episodeNumber: 1 });
+    expect(ep1?.simkl).toEqual({ simklId: 39687, season: 1, episode: 1 });
+    expect(ep1?.skipSimkl).toBeUndefined();
+
+    const ep2 = resolver.resolveEpisode({ tvdbId: '267440' }, 1, 2);
+    expect(ep2?.anilist).toEqual({ mediaId: 16498, episodeNumber: 2 });
+    expect(ep2?.skipSimkl).toBe(true);
+
+    const s0e1 = resolver.resolveEpisode({ tvdbId: '267440' }, 0, 1);
+    expect(s0e1?.skipAniList).toBe(true);
+    expect(s0e1?.simkl).toEqual({ simklId: 38688, season: 1, episode: 1 });
   });
 });

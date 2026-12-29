@@ -66,12 +66,16 @@ export function isEpisodeMissingAniList(
 }
 
 /**
- * Check whether an episode has a custom override that diverges from official mapping.
+ * Check whether an episode has a custom override that diverges from official mapping
+ * (or carries a manual Simkl override / skipSimkl flag).
  */
 export function isEpisodeOverridden(
   override?: RawEpisodeOverride,
   official?: OfficialEpisodeInfo | null
 ): boolean {
+  if (typeof override?.simklId === 'number' || Boolean(override?.skipSimkl)) {
+    return true;
+  }
   if (isEpisodeSkipped(override)) return false;
   if (typeof override?.anilistId === 'number') {
     return !official || official.anilistId !== override.anilistId || official.anilistEpisode !== override.anilistEpisode;
@@ -443,6 +447,16 @@ export function ensureEpisodeInOverrides(
   return { overrides, ep: overrides[tvdbId].seasons![seasonNum].episodes![epNum] };
 }
 
+const hasAnyEpisodeOverrideField = (ep: RawEpisodeOverride): boolean =>
+  ep.anilistId !== undefined ||
+  ep.anilistEpisode !== undefined ||
+  Boolean(ep.skipAniList) ||
+  ep.simklId !== undefined ||
+  ep.simklEpisode !== undefined ||
+  ep.simklSeason !== undefined ||
+  Boolean(ep.skipSimkl) ||
+  Boolean(ep.skip);
+
 /**
  * Pure function to apply a field update to an episode override.
  */
@@ -452,7 +466,7 @@ export function applyEpisodeUpdate(
   tvdbId: string,
   seasonNum: string,
   epNum: string,
-  field: 'anilistId' | 'anilistEpisode',
+  field: 'anilistId' | 'anilistEpisode' | 'simklId' | 'simklEpisode',
   value: string
 ): RawTvdbOverrides {
   const { overrides, ep } = ensureEpisodeInOverrides(
@@ -467,7 +481,7 @@ export function applyEpisodeUpdate(
     const trimmed = value.trim();
     if (trimmed === '') {
       delete ep.anilistId;
-      if (!ep.skipAniList && ep.anilistEpisode === undefined) {
+      if (!hasAnyEpisodeOverrideField(ep)) {
         delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
       }
     } else if (trimmed.toLowerCase() === 'null') {
@@ -481,6 +495,35 @@ export function applyEpisodeUpdate(
   } else if (field === 'anilistEpisode') {
     const parsed = parseInt(value, 10);
     ep.anilistEpisode = Number.isInteger(parsed) ? parsed : null;
+  } else if (field === 'simklId') {
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      delete ep.simklId;
+      delete ep.simklEpisode;
+      delete ep.simklSeason;
+      if (!hasAnyEpisodeOverrideField(ep)) {
+        delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
+      }
+    } else {
+      const parsed = parseInt(trimmed, 10);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        ep.simklId = parsed;
+        delete ep.skipSimkl;
+      }
+    }
+  } else if (field === 'simklEpisode') {
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      delete ep.simklEpisode;
+      if (!hasAnyEpisodeOverrideField(ep)) {
+        delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
+      }
+    } else {
+      const parsed = parseInt(trimmed, 10);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        ep.simklEpisode = parsed;
+      }
+    }
   }
 
   return overrides;
@@ -536,7 +579,38 @@ export function toggleSkipEpisodeOverride(
   ep.skipAniList = !ep.skipAniList;
   if (!ep.skipAniList) {
     delete ep.skipAniList;
-    if (ep.anilistId === undefined) {
+    if (!hasAnyEpisodeOverrideField(ep)) {
+      delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
+    }
+  }
+  return overrides;
+}
+
+/**
+ * Pure function to toggle the skipSimkl state on an episode override.
+ */
+export function toggleSkipSimklEpisodeOverride(
+  overridesData: RawTvdbOverrides,
+  catalogData: Record<string, CatalogShow>,
+  tvdbId: string,
+  seasonNum: string,
+  epNum: string
+): RawTvdbOverrides {
+  const { overrides, ep } = ensureEpisodeInOverrides(
+    overridesData,
+    catalogData,
+    tvdbId,
+    seasonNum,
+    epNum
+  );
+  ep.skipSimkl = !ep.skipSimkl;
+  if (ep.skipSimkl) {
+    delete ep.simklId;
+    delete ep.simklEpisode;
+    delete ep.simklSeason;
+  } else {
+    delete ep.skipSimkl;
+    if (!hasAnyEpisodeOverrideField(ep)) {
       delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
     }
   }

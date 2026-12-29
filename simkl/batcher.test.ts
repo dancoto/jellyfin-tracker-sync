@@ -184,7 +184,7 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
 
     const animeEntry = payload.anime![0]!;
     expect(animeEntry.ids.anilist).toBe('7740');
-    expect(animeEntry.ids.tvdb).toBe('87491');
+    expect(animeEntry.ids.tvdb).toBeUndefined();
     expect(animeEntry.episodes).toEqual([{ number: 2 }]);
 
     const meta = notFoundMap.get('7740');
@@ -302,5 +302,146 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
 
     // Only the regular episode (9999) should trigger an Apprise call, NOT the special (7740)!
     expect(appriseCalls.length).toBe(1);
+  });
+
+  test('buildSyncPayload should send clean integer ids.simkl for direct Simkl matches (regular, Bucket 1 OVA, Bucket 2 inline S0, and movies)', () => {
+    const { payload } = buildSyncPayload([
+      {
+        kind: 'anime_episode',
+        simklId: 931899,
+        simklSeason: 1,
+        simklEpisode: 1,
+        episodeNumber: 13,
+        seasonNumber: 3,
+        isSpecial: false,
+        seriesName: 'Attack on Titan',
+        tvdbId: '267440',
+      },
+      {
+        kind: 'anime_episode',
+        simklId: 38688,
+        simklSeason: 1,
+        simklEpisode: 1,
+        episodeNumber: 1,
+        seasonNumber: 0,
+        isSpecial: true,
+        seriesName: 'Attack on Titan',
+        tvdbId: '267440',
+      },
+      {
+        kind: 'anime_episode',
+        simklId: 39687,
+        simklSeason: 0,
+        simklEpisode: 1,
+        episodeNumber: 1,
+        seasonNumber: 0,
+        isSpecial: true,
+        seriesName: 'Attack on Titan',
+        tmdbId: '1429',
+      },
+      {
+        kind: 'anime_movie',
+        simklId: 39079,
+        name: 'Spirited Away',
+        tmdbId: '129',
+      },
+    ]);
+
+    expect(payload.anime).toEqual([
+      { ids: { simkl: 931899 }, episodes: [{ number: 1 }] },
+      { ids: { simkl: 38688 }, episodes: [{ number: 1 }] },
+    ]);
+    expect(payload.shows).toEqual([
+      { ids: { simkl: 39687 }, seasons: [{ number: 0, episodes: [{ number: 1 }] }] },
+    ]);
+    expect(payload.movies).toEqual([
+      { ids: { simkl: 39079 }, status: 'completed' },
+    ]);
+  });
+
+  test('buildSyncPayload should set use_tvdb_anime_seasons for TVDB shows and use_tmdb_seasons for TMDB-only shows', () => {
+    const { payload } = buildSyncPayload([
+      {
+        kind: 'standard_episode',
+        seriesName: 'Attack on Titan',
+        seasonNumber: 2,
+        episodeNumber: 4,
+        ids: { tvdb: '267440', tmdb: '1429' },
+      },
+      {
+        kind: 'standard_episode',
+        seriesName: 'TMDB Only Show',
+        seasonNumber: 1,
+        episodeNumber: 3,
+        ids: { tmdb: '99999' },
+      },
+    ]);
+
+    expect(payload.shows?.[0]?.use_tvdb_anime_seasons).toBe(true);
+    expect(payload.shows?.[0]?.use_tmdb_seasons).toBeUndefined();
+    expect(payload.shows?.[1]?.use_tvdb_anime_seasons).toBeUndefined();
+    expect(payload.shows?.[1]?.use_tmdb_seasons).toBe(true);
+  });
+
+  test('sendSyncPayload should use hyphenated app-name/app-version and retry once via TVDB fallback on not_found', async () => {
+    const postedBodies: any[] = [];
+    fetchMock = mock((urlInput: string | URL, opts?: any) => {
+      const url = new URL(urlInput.toString());
+      expect(url.searchParams.get('app-name')).toBe('test-app');
+      expect(url.searchParams.get('app-version')).toBe('2.0');
+
+      const body = JSON.parse(opts.body);
+      postedBodies.push(body);
+
+      if (postedBodies.length === 1) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              added: { movies: 0, shows: 0, episodes: 0, statuses: [] },
+              not_found: {
+                movies: [],
+                shows: [{ ids: { simkl: 999999 } }],
+                episodes: [],
+              },
+            }),
+          ),
+        );
+      }
+
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            added: { movies: 0, shows: 1, episodes: 1, statuses: [] },
+            not_found: { movies: [], shows: [], episodes: [] },
+          }),
+        ),
+      );
+    });
+    global.fetch = fetchMock as any;
+
+    const { payload, notFoundMap } = buildSyncPayload([
+      {
+        kind: 'anime_episode',
+        simklId: 999999,
+        simklSeason: 1,
+        simklEpisode: 1,
+        episodeNumber: 4,
+        seasonNumber: 2,
+        isSpecial: false,
+        seriesName: 'Attack on Titan',
+        tvdbId: '267440',
+      },
+    ]);
+
+    const result = await sendSyncPayload(payload, 'test-token', notFoundMap, 1);
+
+    expect(result.success).toBe(true);
+    expect(result.notFoundCount).toBe(0);
+    expect(postedBodies.length).toBe(2);
+    expect(postedBodies[0].anime[0].ids).toEqual({ simkl: 999999 });
+    expect(postedBodies[1].shows[0].ids.tvdb).toBe('267440');
+    expect(postedBodies[1].shows[0].use_tvdb_anime_seasons).toBe(true);
+    expect(postedBodies[1].shows[0].seasons[0].number).toBe(2);
+    expect(postedBodies[1].shows[0].seasons[0].episodes[0].number).toBe(4);
   });
 });

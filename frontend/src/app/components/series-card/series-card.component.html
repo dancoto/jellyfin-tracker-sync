@@ -69,6 +69,18 @@
         >
           🌸 Search AniList ↗
         </a>
+        @if (!show().isPrivate) {
+          <a
+            [href]="simklSearchUrl()"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="badge badge-search"
+            matTooltip="Search series on Simkl"
+            (click)="$event.stopPropagation()"
+          >
+            📺 Search Simkl ↗
+          </a>
+        }
         @let stats = showStats();
         @if (stats.missing > 0) {
           <span class="badge badge-missing">
@@ -89,10 +101,32 @@
             🌸 {{ stats.skipped }} Skipped
           </span>
         }
+        @if (!show().isPrivate && stats.simklMapped > 0) {
+          <span class="badge badge-simkl-count" matTooltip="Episodes with cached or overridden 1:1 Simkl IDs">
+            📺 {{ stats.simklMapped }}/{{ stats.total }} Simkl
+          </span>
+        }
       </div>
     </mat-panel-title>
 
     <div class="series-actions" (click)="$event.stopPropagation()">
+      @if (!show().isPrivate) {
+        <button
+          mat-stroked-button
+          class="header-btn simkl-fetch-btn"
+          [disabled]="isFetchingSimkl()"
+          matTooltip="Fetch and cache Simkl IDs and episode mappings for this series on-demand"
+          (click)="fetchSimklSeries.emit(tvdbId())"
+        >
+          @if (isFetchingSimkl()) {
+            <mat-progress-spinner diameter="14" mode="indeterminate" class="spinner-inline"></mat-progress-spinner>
+          } @else {
+            <mat-icon class="btn-icon">cloud_download</mat-icon>
+          }
+          {{ isFetchingSimkl() ? 'Fetching...' : 'Fetch Simkl' }}
+        </button>
+      }
+
       <button
         mat-stroked-button
         class="header-btn"
@@ -150,6 +184,17 @@
                   matTooltip="Open on AniList"
                 >
                   🌸 AniList ↗
+                </a>
+              }
+              @if (season.simklUrl) {
+                <a
+                  [href]="season.simklUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="badge-simkl"
+                  matTooltip="Open on Simkl"
+                >
+                  📺 Simkl ↗
                 </a>
               }
               @if (season.isSeasonAllSkipped) {
@@ -215,10 +260,13 @@
                 @if (!isMovie()) {
                   <th scope="col" style="width: 45px; text-align: center;">Disk</th>
                 }
-                <th scope="col" style="min-width: 220px;">Title</th>
-                <th scope="col" style="width: 190px;">Official AniList</th>
-                <th scope="col" style="width: 270px;">Override AniList</th>
-                <th scope="col" style="width: 240px; text-align: center;">Actions</th>
+                <th scope="col" style="min-width: 180px;">Title</th>
+                <th scope="col" style="width: 170px;">Official AniList</th>
+                <th scope="col" style="width: 245px;">Override AniList</th>
+                @if (!show().isPrivate) {
+                  <th scope="col" style="width: 250px;">Simkl (1:1)</th>
+                }
+                <th scope="col" style="width: 220px; text-align: center;">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -231,11 +279,14 @@
                   [epName]="ep.episode.name || ('Episode ' + ep.epNum)"
                   [exists]="ep.exists"
                   [isMovie]="isMovie()"
+                  [isPrivate]="!!show().isPrivate"
                   [official]="ep.official"
+                  [simkl]="ep.simkl"
                   [override]="ep.override"
                   (updateField)="updateEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum, field: $event.field, value: $event.value })"
                   (useOfficial)="useOfficialEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
                   (toggleSkip)="toggleSkipEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
+                  (toggleSkipSimkl)="toggleSkipSimklEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
                   (clearOverride)="clearOverrideEpisode.emit({ seasonNum: season.seasonNum, epNum: ep.epNum })"
                 ></tr>
               }

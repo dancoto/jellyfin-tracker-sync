@@ -8,6 +8,7 @@ import {
   OfficialMappingsMap,
   OverridesSummary,
   RawTvdbOverrides,
+  SimklMappingsMap,
 } from '../models/types';
 import {
   applyBatchSeasonOverride,
@@ -25,6 +26,7 @@ import {
   skipUnmappedSeasonOverride,
   toggleCardId,
   toggleSkipEpisodeOverride,
+  toggleSkipSimklEpisodeOverride,
 } from './overrides.store.utils';
 
 export interface OverridesState {
@@ -32,9 +34,11 @@ export interface OverridesState {
   overridesData: RawTvdbOverrides;
   savedOverridesData: RawTvdbOverrides;
   officialData: OfficialMappingsMap;
+  simklData: SimklMappingsMap;
   dirtyShows: string[];
   openCards: string[];
   syncingSeriesIds: string[];
+  fetchingSimklSeriesIds: string[];
   allExpanded: boolean;
   currentFilter: string;
   currentSort: string;
@@ -61,9 +65,11 @@ const initialOverridesState: OverridesState = {
   overridesData: {},
   savedOverridesData: {},
   officialData: {},
+  simklData: {},
   dirtyShows: [],
   openCards: [],
   syncingSeriesIds: [],
+  fetchingSimklSeriesIds: [],
   allExpanded: false,
   currentFilter: 'all',
   currentSort: 'missing-desc',
@@ -92,6 +98,7 @@ export const OverridesStore = signalStore(
     const dirtyShowsSet = computed(() => new Set(store.dirtyShows()));
     const openCardsSet = computed(() => new Set(store.openCards()));
     const syncingSeriesSet = computed(() => new Set(store.syncingSeriesIds()));
+    const fetchingSimklSeriesSet = computed(() => new Set(store.fetchingSimklSeriesIds()));
 
     const statsSummary = computed<OverridesSummary>(() =>
       calculateStatsSummary(
@@ -131,6 +138,7 @@ export const OverridesStore = signalStore(
       dirtyShowsSet,
       openCardsSet,
       syncingSeriesSet,
+      fetchingSimklSeriesSet,
       statsSummary,
       filterCounts,
       filteredShows,
@@ -169,6 +177,7 @@ export const OverridesStore = signalStore(
                 overridesData: overrides,
                 savedOverridesData: overrides,
                 officialData: res.official || {},
+                simklData: res.simkl || {},
                 mediaServerLabel: res.mediaServer?.label ?? store.mediaServerLabel(),
                 dirtyShows: [],
                 isLoading: false,
@@ -286,12 +295,15 @@ export const OverridesStore = signalStore(
 
                 const updatedSaved = { ...store.savedOverridesData() };
                 delete updatedSaved[tvdbId];
+                const updatedSimkl = { ...store.simklData() };
+                delete updatedSimkl[tvdbId];
 
                 patchState(store, {
                   catalogData: catalog,
                   overridesData: overrides,
                   savedOverridesData: updatedSaved,
                   officialData: official,
+                  simklData: updatedSimkl,
                   dirtyShows: store.dirtyShows().filter((id) => id !== tvdbId),
                 });
                 showToast(
@@ -303,8 +315,11 @@ export const OverridesStore = signalStore(
                 const off = res.official
                   ? { ...store.officialData(), [tvdbId]: res.official }
                   : store.officialData();
+                const simkl = res.simkl
+                  ? { ...store.simklData(), [tvdbId]: res.simkl }
+                  : store.simklData();
 
-                patchState(store, { catalogData: cat, officialData: off });
+                patchState(store, { catalogData: cat, officialData: off, simklData: simkl });
                 let msg = `Synced "${s.title || tvdbId}" from ${store.mediaServerLabel()}! (${s.totalEpisodes} episodes)`;
                 let shouldReloadOverrides = false;
                 if (s.prunedOverridesCount > 0) {
@@ -364,12 +379,53 @@ export const OverridesStore = signalStore(
       )
     );
 
+    const fetchSimklSeries = rxMethod<string>(
+      pipe(
+        tap((tvdbId) => {
+          patchState(store, {
+            fetchingSimklSeriesIds: [...store.fetchingSimklSeriesIds(), tvdbId],
+          });
+        }),
+        mergeMap((tvdbId) =>
+          api.fetchSimklSeries(tvdbId, true).pipe(
+            tap((res) => {
+              const catShow = store.catalogData()[tvdbId];
+              const s = res.summary;
+              patchState(store, {
+                simklData: { ...store.simklData(), [tvdbId]: res.simkl },
+                fetchingSimklSeriesIds: store
+                  .fetchingSimklSeriesIds()
+                  .filter((id) => id !== tvdbId),
+              });
+              const title = catShow?.title || tvdbId;
+              const specialsPart =
+                s.mappedSpecials > 0 ? `, ${s.mappedSpecials} special(s)` : '';
+              showToast(
+                `Simkl fetched for "${title}": ${s.mappedEpisodes} ep(s)${specialsPart} matched (${s.resolvedEntries} Simkl entry/entries, ${s.redirectCallsUsed} redirect call(s))`,
+                s.mappedEpisodes + s.mappedSpecials > 0 ? 'success' : 'info'
+              );
+            }),
+            catchError((err) => {
+              const msg = err?.error?.error || err?.message || String(err);
+              showToast(`Simkl fetch error: ${msg}`, 'error');
+              patchState(store, {
+                fetchingSimklSeriesIds: store
+                  .fetchingSimklSeriesIds()
+                  .filter((id) => id !== tvdbId),
+              });
+              return of(null);
+            })
+          )
+        )
+      )
+    );
+
     const updateEpisode = (
       tvdbId: string,
       payload: {
         seasonNum: string;
         epNum: string;
-        field: 'anilistId' | 'anilistEpisode';
+        field: 'anilistId' | 'anilistEpisode' | 'simklId' | 'simklEpisode';
         value: string;
       }
     ) => {
@@ -415,6 +471,21 @@ export const OverridesStore = signalStore(
       payload: { seasonNum: string; epNum: string }
     ) => {
       const updatedOverrides = toggleSkipEpisodeOverride(
+        store.overridesData(),
+        store.catalogData(),
+        tvdbId,
+        payload.seasonNum,
+        payload.epNum
+      );
+      patchState(store, { overridesData: updatedOverrides });
+      markDirty(tvdbId);
+    };
+
+    const toggleSkipSimklEpisode = (
+      tvdbId: string,
+      payload: { seasonNum: string; epNum: string }
+    ) => {
+      const updatedOverrides = toggleSkipSimklEpisodeOverride(
         store.overridesData(),
         store.catalogData(),
         tvdbId,
@@ -529,10 +600,12 @@ export const OverridesStore = signalStore(
       cancelShow,
       cancelAllChanges,
       syncSeries,
+      fetchSimklSeries,
       syncLibrary,
       updateEpisode,
       useOfficialEpisode,
       toggleSkipEpisode,
+      toggleSkipSimklEpisode,
       clearOverrideEpisode,
       applyBatchSeason,
       applyOfficialSeason,

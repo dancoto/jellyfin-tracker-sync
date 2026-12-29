@@ -7,8 +7,12 @@ export interface RawEpisodeOverride {
   name?: string;
   skip?: boolean;
   skipAniList?: boolean;
+  skipSimkl?: boolean;
   anilistId?: string | number | null;
   anilistEpisode?: number | null;
+  simklId?: string | number | null;
+  simklSeason?: number | null;
+  simklEpisode?: number | null;
   isSpecial?: boolean;
 }
 
@@ -16,6 +20,8 @@ export interface RawSeasonOverride {
   name?: string;
   anilistId?: string | number | null;
   anilistEpisodeOffset?: number;
+  simklId?: string | number | null;
+  simklEpisodeOffset?: number;
   episodes?: Record<string, RawEpisodeOverride>;
 }
 
@@ -31,9 +37,13 @@ export type RawTvdbOverrides = Record<string, RawShowOverride>;
 export interface TvdbResolvedOverride {
   skip?: boolean;
   skipAniList?: boolean;
+  skipSimkl?: boolean;
   isExplicitNull?: boolean;
   anilistId?: number;
   anilistEpisode?: number;
+  simklId?: number;
+  simklSeason?: number;
+  simklEpisode?: number;
   isSpecial?: boolean;
 }
 
@@ -260,10 +270,11 @@ export class TvdbOverridesIndex {
     // 2. Resolve episode configuration
     if (epConfig) {
       if (epConfig.skip) {
-        return { skip: true, skipAniList: true };
+        return { skip: true, skipAniList: true, skipSimkl: true };
       }
 
       const skipAniList = Boolean(epConfig.skipAniList);
+      const skipSimkl = Boolean(epConfig.skipSimkl);
       const isExplicitNull = !skipAniList && epConfig.anilistId === null;
 
       const anilistId =
@@ -271,35 +282,60 @@ export class TvdbOverridesIndex {
           ? parseInt(String(epConfig.anilistId), 10)
           : undefined;
 
+      const simklId =
+        !skipSimkl && epConfig.simklId !== undefined && epConfig.simklId !== null
+          ? parseInt(String(epConfig.simklId), 10)
+          : undefined;
+
+      const parsedSimklSeason =
+        epConfig.simklSeason !== undefined && epConfig.simklSeason !== null
+          ? parseInt(String(epConfig.simklSeason), 10)
+          : undefined;
+
       return {
         skip: false,
         skipAniList,
+        skipSimkl,
         isExplicitNull,
         anilistId: Number.isInteger(anilistId) ? anilistId : undefined,
         anilistEpisode: epConfig.anilistEpisode ?? (anilistId ? episodeNumber : undefined),
+        simklId: Number.isInteger(simklId) ? simklId : undefined,
+        simklSeason: Number.isInteger(parsedSimklSeason) ? parsedSimklSeason : undefined,
+        simklEpisode: epConfig.simklEpisode ?? (simklId ? episodeNumber : undefined),
         isSpecial: epConfig.isSpecial ?? seasonNumber === 0,
       };
     }
 
     // 3. Fallback to season-level 1:1 defaults
     const hasSeasonAniList = season.anilistId !== undefined;
+    const hasSeasonSimkl = season.simklId !== undefined;
 
-    if (hasSeasonAniList) {
+    if (hasSeasonAniList || hasSeasonSimkl) {
       const skipAniList = season.anilistId === null;
+      const skipSimkl = season.simklId === null;
 
       const anilistId =
         season.anilistId !== undefined && season.anilistId !== null
           ? parseInt(String(season.anilistId), 10)
           : undefined;
 
+      const simklId =
+        season.simklId !== undefined && season.simklId !== null
+          ? parseInt(String(season.simklId), 10)
+          : undefined;
+
       const anilistOffset = season.anilistEpisodeOffset ?? 0;
+      const simklOffset = season.simklEpisodeOffset ?? 0;
 
       return {
         skip: false,
         skipAniList,
+        skipSimkl,
         isExplicitNull: season.anilistId === null,
         anilistId: Number.isInteger(anilistId) ? anilistId : undefined,
         anilistEpisode: anilistId ? episodeNumber + anilistOffset : undefined,
+        simklId: Number.isInteger(simklId) ? simklId : undefined,
+        simklEpisode: simklId ? episodeNumber + simklOffset : undefined,
         isSpecial: seasonNumber === 0,
       };
     }

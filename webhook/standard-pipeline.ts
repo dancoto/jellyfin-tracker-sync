@@ -31,6 +31,7 @@ export const enqueueStandardMovie = async (
     {
       kind: 'standard_movie',
       name: event.name,
+      year: event.year,
       ids: {
         tmdb: event.providerIds.tmdb,
         imdb: event.providerIds.imdb,
@@ -76,6 +77,7 @@ export const enqueueStandardEpisode = async (
     {
       kind: 'standard_episode',
       seriesName: event.seriesName,
+      year: event.year,
       seasonNumber: event.seasonNumber ?? 1,
       episodeNumber,
       ids: {

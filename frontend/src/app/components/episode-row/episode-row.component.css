@@ -202,3 +202,52 @@ button.action-btn.btn-anilist-skipped {
   border-color: rgba(192, 132, 252, 0.4);
   background: rgba(192, 132, 252, 0.1);
 }
+
+.simkl-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.simkl-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.badge-simkl-ep {
+  background: rgba(250, 204, 21, 0.12);
+  color: #facc15;
+  border: 1px solid rgba(250, 204, 21, 0.3);
+  font-family: monospace;
+  font-size: 0.72rem;
+  text-decoration: none;
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 22px;
+  line-height: 22px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+
+.badge-simkl-ep:hover {
+  background: rgba(250, 204, 21, 0.22);
+}
+
+.badge-simkl-ep.badge-simkl-override {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.simkl-id-input {
+  width: 88px;
+}
+
+button.action-btn.simkl-skip-btn {
+  padding: 0 0.35rem;
+}

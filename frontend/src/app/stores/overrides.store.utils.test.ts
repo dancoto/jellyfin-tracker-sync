@@ -28,6 +28,7 @@ import {
   skipUnmappedSeasonOverride,
   toggleCardId,
   toggleSkipEpisodeOverride,
+  toggleSkipSimklEpisodeOverride,
 } from './overrides.store.utils';
 import { CatalogShow, OfficialMappingsMap, RawTvdbOverrides } from '../models/types';
 
@@ -382,7 +383,7 @@ describe('OverridesStore Utils', () => {
   });
 
   describe('Pure Mutations & Overrides Updates', () => {
-    it('applyEpisodeUpdate updates anilistId or anilistEpisode', () => {
+    it('applyEpisodeUpdate updates anilistId, anilistEpisode, simklId, and simklEpisode', () => {
       const updated = applyEpisodeUpdate(
         sampleOverrides,
         sampleCatalog,
@@ -395,6 +396,47 @@ describe('OverridesStore Utils', () => {
       expect(updated['12345'].seasons?.['1']?.episodes?.['1']?.anilistId).toBe(77777);
       // Ensure immutability: original sampleOverrides should not have ep 1
       expect(sampleOverrides['12345'].seasons?.['1']?.episodes?.['1']).toBeUndefined();
+
+      const withSimkl = applyEpisodeUpdate(
+        updated,
+        sampleCatalog,
+        '12345',
+        '1',
+        '1',
+        'simklId',
+        '39687'
+      );
+      const withSimklEp = applyEpisodeUpdate(
+        withSimkl,
+        sampleCatalog,
+        '12345',
+        '1',
+        '1',
+        'simklEpisode',
+        '5'
+      );
+      expect(withSimklEp['12345'].seasons?.['1']?.episodes?.['1']?.simklId).toBe(39687);
+      expect(withSimklEp['12345'].seasons?.['1']?.episodes?.['1']?.simklEpisode).toBe(5);
+      expect(isEpisodeOverridden(withSimklEp['12345'].seasons?.['1']?.episodes?.['1'], null)).toBe(true);
+    });
+
+    it('toggleSkipSimklEpisodeOverride toggles skipSimkl without wiping AniList override', () => {
+      const base = applyEpisodeUpdate(
+        sampleOverrides,
+        sampleCatalog,
+        '12345',
+        '1',
+        '1',
+        'anilistId',
+        '77777'
+      );
+      const skipped = toggleSkipSimklEpisodeOverride(base, sampleCatalog, '12345', '1', '1');
+      expect(skipped['12345'].seasons?.['1']?.episodes?.['1']?.skipSimkl).toBe(true);
+      expect(skipped['12345'].seasons?.['1']?.episodes?.['1']?.anilistId).toBe(77777);
+
+      const unskipped = toggleSkipSimklEpisodeOverride(skipped, sampleCatalog, '12345', '1', '1');
+      expect(unskipped['12345'].seasons?.['1']?.episodes?.['1']?.skipSimkl).toBeUndefined();
+      expect(unskipped['12345'].seasons?.['1']?.episodes?.['1']?.anilistId).toBe(77777);
     });
 
     it('applyOfficialEpisode sets official mapping on episode', () => {

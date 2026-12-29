@@ -2,30 +2,42 @@ import { sendNotification } from '../apprise';
 import { appConfig } from '../shared/config';
 import { logger } from '../shared/logger';
 import type { SyncResponse } from './models';
+import { defaultSimklResolver } from './resolver';
 
 export type ScrobbleQueueItem =
   | {
       kind: 'anime_episode';
+      simklId?: number;
+      simklSeason?: number;
+      simklEpisode?: number;
+      slug?: string;
       anilistId?: number;
       anilistEpisode?: number;
       episodeNumber: number;
       isSpecial: boolean;
       seriesName?: string;
       episodeName?: string;
+      year?: number;
       tvdbId?: string;
       tmdbId?: string;
+      imdbId?: string;
       seasonNumber?: number;
     }
   | {
       kind: 'anime_movie';
+      simklId?: number;
+      slug?: string;
       anilistId?: number;
       name: string;
+      year?: number;
       tmdbId?: string;
       tvdbId?: string;
+      imdbId?: string;
     }
   | {
       kind: 'standard_episode';
       seriesName?: string;
+      year?: number;
       seasonNumber: number;
       episodeNumber: number;
       ids: {
@@ -39,6 +51,7 @@ export type ScrobbleQueueItem =
   | {
       kind: 'standard_movie';
       name: string;
+      year?: number;
       ids: {
         tmdb?: string;
         imdb?: string;
@@ -49,12 +62,16 @@ export type ScrobbleQueueItem =
 export interface SyncPayload {
   movies?: Array<{
     title?: string;
+    year?: number;
     ids: Record<string, any>;
     status: 'completed';
   }>;
   shows?: Array<{
     title?: string;
+    year?: number;
     ids: Record<string, any>;
+    use_tvdb_anime_seasons?: boolean;
+    use_tmdb_seasons?: boolean;
     seasons: Array<{
       number: number;
       episodes: Array<{ number: number }>;
@@ -62,6 +79,7 @@ export interface SyncPayload {
   }>;
   anime?: Array<{
     title?: string;
+    year?: number;
     ids: Record<string, any>;
     episodes: Array<{ number: number }>;
   }>;
@@ -74,63 +92,201 @@ export interface NotFoundMeta {
   mediaType: string;
   isAnime: boolean;
   isSpecial?: boolean;
+  simklId?: number;
+  fallbackItems?: ScrobbleQueueItem[];
 }
+
+export interface SendSyncPayloadResult {
+  success: boolean;
+  addedCount: number;
+  notFoundCount: number;
+}
+
+const registerNotFoundMeta = (
+  notFoundMap: Map<string, NotFoundMeta>,
+  keys: Array<string | number | undefined>,
+  meta: NotFoundMeta,
+  fallbackItem?: ScrobbleQueueItem,
+): void => {
+  const existing = notFoundMap.get(meta.id);
+  const target = existing ?? meta;
+
+  if (fallbackItem) {
+    if (!target.fallbackItems) {
+      target.fallbackItems = [];
+    }
+    target.fallbackItems.push(fallbackItem);
+  }
+
+  notFoundMap.set(target.id, target);
+  for (const key of keys) {
+    if (key !== undefined && key !== '') {
+      const strKey = String(key);
+      if (!notFoundMap.has(strKey)) {
+        notFoundMap.set(strKey, target);
+      }
+    }
+  }
+};
 
 /**
  * Consolidates queued items into an aggregated Simkl /sync/history payload,
- * grouping episodes by show and season.
+ * grouping episodes by show/anime and season.
  */
 export const buildSyncPayload = (
   items: ScrobbleQueueItem[],
 ): { payload: SyncPayload; notFoundMap: Map<string, NotFoundMeta> } => {
   const notFoundMap = new Map<string, NotFoundMeta>();
 
-  // Map of showKey -> { title?, ids, seasons: Map<seasonNumber, Set<episodeNumber>> }
   const showsMap = new Map<
     string,
     {
       title?: string;
+      year?: number;
       ids: Record<string, any>;
+      useTvdbAnimeSeasons?: boolean;
+      useTmdbSeasons?: boolean;
       seasons: Map<number, Set<number>>;
     }
   >();
 
-  // Map of animeKey -> { title?, ids, episodes: Set<episodeNumber> }
   const animeMap = new Map<
     string,
     {
       title?: string;
+      year?: number;
       ids: Record<string, any>;
       episodes: Set<number>;
     }
   >();
 
-  // Map of movieKey -> { title?: string, ids: Record<string, any> }
-  const moviesMap = new Map<string, { title?: string; ids: Record<string, any> }>();
+  const moviesMap = new Map<
+    string,
+    { title?: string; year?: number; ids: Record<string, any> }
+  >();
 
   for (const item of items) {
     if (item.kind === 'anime_episode') {
-      if (item.isSpecial || item.seasonNumber === 0) {
-        logger.debug(
-          `[Simkl Batcher] Skipping anime special "${item.seriesName ?? item.episodeName}" (S0E${item.episodeNumber}) - anime specials excluded from Simkl.`,
+      // Case 1: Direct Simkl ID match (covers regular episodes, Bucket 1 OVAs/specials, and Bucket 2 inline S0 specials)
+      if (item.simklId !== undefined && Number.isInteger(item.simklId)) {
+        const targetSeason = item.simklSeason ?? 1;
+        const targetEpisode = item.simklEpisode ?? item.anilistEpisode ?? item.episodeNumber;
+        const simklLink = item.slug
+          ? `https://simkl.com/anime/${item.simklId}/${item.slug}`
+          : `https://simkl.com/anime/${item.simklId}`;
+
+        // Only build a TVDB/TMDB fallback for regular non-special episodes (avoid mis-scrobbling unmapped S0)
+        const fallbackItem: ScrobbleQueueItem | undefined =
+          !item.isSpecial &&
+          item.seasonNumber !== 0 &&
+          (item.tvdbId || item.tmdbId || item.imdbId)
+            ? {
+                kind: 'standard_episode',
+                seriesName: item.seriesName,
+                year: item.year,
+                seasonNumber: item.seasonNumber ?? 1,
+                episodeNumber: item.episodeNumber,
+                ids: {
+                  tvdb: item.tvdbId,
+                  tmdb: item.tmdbId,
+                  imdb: item.imdbId,
+                },
+                episodeName: item.episodeName,
+                isSpecial: false,
+              }
+            : undefined;
+
+        if (targetSeason === 0) {
+          // Bucket 2 inline special: lives at season 0 on the Simkl anime entry
+          const showKey = `simkl:${item.simklId}`;
+          let showEntry = showsMap.get(showKey);
+          if (!showEntry) {
+            showEntry = {
+              ids: { simkl: item.simklId },
+              seasons: new Map(),
+            };
+            showsMap.set(showKey, showEntry);
+          }
+          let eps = showEntry.seasons.get(0);
+          if (!eps) {
+            eps = new Set();
+            showEntry.seasons.set(0, eps);
+          }
+          eps.add(targetEpisode);
+        } else {
+          // Regular episode or Bucket 1 standalone OVA/Special entry: flat episodes under payload.anime
+          const animeKey = `simkl:${item.simklId}`;
+          let animeEntry = animeMap.get(animeKey);
+          if (!animeEntry) {
+            animeEntry = {
+              ids: { simkl: item.simklId },
+              episodes: new Set(),
+            };
+            animeMap.set(animeKey, animeEntry);
+          }
+          animeEntry.episodes.add(targetEpisode);
+        }
+
+        const meta: NotFoundMeta = {
+          id: String(item.simklId),
+          title: item.seriesName
+            ? `${item.seriesName} - ${item.episodeName}`
+            : (item.episodeName ?? 'Anime'),
+          link: simklLink,
+          mediaType: targetSeason === 0 ? 'anime special' : 'anime series',
+          isAnime: true,
+          isSpecial: targetSeason === 0 || item.isSpecial,
+          simklId: item.simklId,
+        };
+        registerNotFoundMeta(
+          notFoundMap,
+          [item.simklId, item.seriesName],
+          meta,
+          fallbackItem,
         );
         continue;
       }
+
+      // Without a direct Simkl ID, exclude anime specials from Simkl to prevent mis-scrobbles
+      if (item.isSpecial || item.seasonNumber === 0) {
+        logger.debug(
+          `[Simkl Batcher] Skipping unmapped anime special "${item.seriesName ?? item.episodeName}" (S0E${item.episodeNumber}) - no direct Simkl ID.`,
+        );
+        continue;
+      }
+
+      // Case 2: AniList ID fallback (when /redirect lookup was skipped/unavailable)
       if (item.anilistId) {
         const animeKey = `anilist:${item.anilistId}`;
         let animeEntry = animeMap.get(animeKey);
         if (!animeEntry) {
-          const ids: Record<string, any> = { anilist: String(item.anilistId) };
-          if (item.tvdbId) ids.tvdb = item.tvdbId;
-          if (item.tmdbId) ids.tmdb = item.tmdbId;
           animeEntry = {
             title: item.seriesName,
-            ids,
+            ...(item.year ? { year: item.year } : {}),
+            ids: { anilist: String(item.anilistId) },
             episodes: new Set(),
           };
           animeMap.set(animeKey, animeEntry);
         }
         animeEntry.episodes.add(item.anilistEpisode ?? item.episodeNumber);
+
+        const fallbackItem: ScrobbleQueueItem | undefined =
+          item.tvdbId || item.tmdbId || item.imdbId
+            ? {
+                kind: 'standard_episode',
+                seriesName: item.seriesName,
+                year: item.year,
+                seasonNumber: item.seasonNumber ?? 1,
+                episodeNumber: item.episodeNumber,
+                ids: {
+                  tvdb: item.tvdbId,
+                  tmdb: item.tmdbId,
+                  imdb: item.imdbId,
+                },
+                episodeName: item.episodeName,
+                isSpecial: false,
+              }
+            : undefined;
 
         const meta: NotFoundMeta = {
           id: String(item.anilistId),
@@ -140,78 +296,132 @@ export const buildSyncPayload = (
           link: `https://anilist.co/anime/${item.anilistId}`,
           mediaType: 'anime series',
           isAnime: true,
-          isSpecial: item.isSpecial,
+          isSpecial: false,
         };
-        notFoundMap.set(String(item.anilistId), meta);
-        if (item.seriesName) notFoundMap.set(item.seriesName, meta);
-        if (item.tvdbId) notFoundMap.set(item.tvdbId, meta);
-        if (item.tmdbId) notFoundMap.set(item.tmdbId, meta);
-      } else {
-        const showKey = item.tvdbId
-          ? `tvdb:${item.tvdbId}`
-          : item.tmdbId
-            ? `tmdb:${item.tmdbId}`
-            : `title:${item.seriesName ?? 'unknown'}`;
-        let showEntry = showsMap.get(showKey);
-        if (!showEntry) {
-          const ids: Record<string, any> = {};
-          if (item.tvdbId) ids.tvdb = item.tvdbId;
-          if (item.tmdbId) ids.tmdb = item.tmdbId;
-          showEntry = {
-            title: item.seriesName,
-            ids,
-            seasons: new Map(),
-          };
-          showsMap.set(showKey, showEntry);
-        }
-
-        const seasonNum = item.seasonNumber ?? (item.isSpecial ? 0 : 1);
-        let episodesSet = showEntry.seasons.get(seasonNum);
-        if (!episodesSet) {
-          episodesSet = new Set();
-          showEntry.seasons.set(seasonNum, episodesSet);
-        }
-        episodesSet.add(item.episodeNumber);
-
-        const fallbackId = item.tvdbId ?? item.tmdbId ?? item.seriesName ?? 'unknown';
-        const meta: NotFoundMeta = {
-          id: fallbackId,
-          title: item.seriesName
-            ? `${item.seriesName} - ${item.episodeName}`
-            : (item.episodeName ?? 'Anime'),
-          link: item.tvdbId
-            ? `https://thetvdb.com/dereferrer/series/${item.tvdbId}`
-            : item.tmdbId
-              ? `https://www.themoviedb.org/tv/${item.tmdbId}`
-              : `https://simkl.com/search/?q=${encodeURIComponent(item.seriesName ?? item.episodeName ?? '')}`,
-          mediaType: 'anime series',
-          isAnime: true,
-          isSpecial: item.isSpecial,
-        };
-        notFoundMap.set(fallbackId, meta);
-        if (item.seriesName) notFoundMap.set(item.seriesName, meta);
-        if (item.tvdbId) notFoundMap.set(item.tvdbId, meta);
-        if (item.tmdbId) notFoundMap.set(item.tmdbId, meta);
+        registerNotFoundMeta(
+          notFoundMap,
+          [item.anilistId, item.seriesName],
+          meta,
+          fallbackItem,
+        );
+        continue;
       }
+
+      // Case 3: TVDB/TMDB fallback (regular seasons) with Simkl cross-mapping flag
+      const showKey = item.tvdbId
+        ? `tvdb:${item.tvdbId}`
+        : item.tmdbId
+          ? `tmdb:${item.tmdbId}`
+          : item.imdbId
+            ? `imdb:${item.imdbId}`
+            : `title:${item.seriesName ?? 'unknown'}`;
+      let showEntry = showsMap.get(showKey);
+      if (!showEntry) {
+        const ids: Record<string, any> = {};
+        if (item.tvdbId) ids.tvdb = item.tvdbId;
+        if (item.tmdbId) ids.tmdb = item.tmdbId;
+        if (item.imdbId) ids.imdb = item.imdbId;
+        showEntry = {
+          title: item.seriesName,
+          ...(item.year ? { year: item.year } : {}),
+          ids,
+          useTvdbAnimeSeasons: Boolean(item.tvdbId),
+          useTmdbSeasons: !item.tvdbId && Boolean(item.tmdbId),
+          seasons: new Map(),
+        };
+        showsMap.set(showKey, showEntry);
+      }
+
+      const seasonNum = item.seasonNumber ?? 1;
+      let episodesSet = showEntry.seasons.get(seasonNum);
+      if (!episodesSet) {
+        episodesSet = new Set();
+        showEntry.seasons.set(seasonNum, episodesSet);
+      }
+      episodesSet.add(item.episodeNumber);
+
+      const fallbackId = item.tvdbId ?? item.tmdbId ?? item.imdbId ?? item.seriesName ?? 'unknown';
+      const meta: NotFoundMeta = {
+        id: fallbackId,
+        title: item.seriesName
+          ? `${item.seriesName} - ${item.episodeName}`
+          : (item.episodeName ?? 'Anime'),
+        link: item.tvdbId
+          ? `https://thetvdb.com/dereferrer/series/${item.tvdbId}`
+          : item.tmdbId
+            ? `https://www.themoviedb.org/tv/${item.tmdbId}`
+            : `https://simkl.com/search/?q=${encodeURIComponent(item.seriesName ?? item.episodeName ?? '')}`,
+        mediaType: 'anime series',
+        isAnime: true,
+        isSpecial: false,
+      };
+      registerNotFoundMeta(
+        notFoundMap,
+        [fallbackId, item.tvdbId, item.tmdbId, item.imdbId, item.seriesName],
+        meta,
+      );
     } else if (item.kind === 'anime_movie') {
+      if (item.simklId !== undefined && Number.isInteger(item.simklId)) {
+        const movieKey = `simkl:${item.simklId}`;
+        if (!moviesMap.has(movieKey)) {
+          moviesMap.set(movieKey, {
+            ids: { simkl: item.simklId },
+          });
+        }
+
+        const fallbackItem: ScrobbleQueueItem | undefined =
+          item.tmdbId || item.imdbId || item.tvdbId
+            ? {
+                kind: 'standard_movie',
+                name: item.name,
+                year: item.year,
+                ids: {
+                  tmdb: item.tmdbId,
+                  imdb: item.imdbId,
+                  tvdb: item.tvdbId,
+                },
+              }
+            : undefined;
+
+        const simklLink = item.slug
+          ? `https://simkl.com/anime/${item.simklId}/${item.slug}`
+          : `https://simkl.com/anime/${item.simklId}`;
+        const meta: NotFoundMeta = {
+          id: String(item.simklId),
+          title: item.name,
+          link: simklLink,
+          mediaType: 'anime movie',
+          isAnime: true,
+          isSpecial: false,
+          simklId: item.simklId,
+        };
+        registerNotFoundMeta(notFoundMap, [item.simklId, item.name], meta, fallbackItem);
+        continue;
+      }
+
       const movieKey = item.anilistId
         ? `anilist:${item.anilistId}`
         : item.tmdbId
           ? `tmdb:${item.tmdbId}`
-          : `title:${item.name}`;
-      let movieEntry = moviesMap.get(movieKey);
-      if (!movieEntry) {
+          : item.imdbId
+            ? `imdb:${item.imdbId}`
+            : `title:${item.name}`;
+      if (!moviesMap.has(movieKey)) {
         const ids: Record<string, any> = {};
         if (item.anilistId) ids.anilist = String(item.anilistId);
         if (item.tmdbId) ids.tmdb = item.tmdbId;
+        if (item.imdbId) ids.imdb = item.imdbId;
         if (item.tvdbId) ids.tvdb = item.tvdbId;
         moviesMap.set(movieKey, {
           title: item.name,
+          ...(item.year ? { year: item.year } : {}),
           ids,
         });
       }
 
-      const id = item.anilistId ? String(item.anilistId) : (item.tmdbId ?? item.name);
+      const id = item.anilistId
+        ? String(item.anilistId)
+        : (item.tmdbId ?? item.imdbId ?? item.tvdbId ?? item.name);
       const meta: NotFoundMeta = {
         id,
         title: item.name,
@@ -222,10 +432,11 @@ export const buildSyncPayload = (
         isAnime: true,
         isSpecial: false,
       };
-      notFoundMap.set(id, meta);
-      if (item.name) notFoundMap.set(item.name, meta);
-      if (item.tmdbId) notFoundMap.set(item.tmdbId, meta);
-      if (item.tvdbId) notFoundMap.set(item.tvdbId, meta);
+      registerNotFoundMeta(
+        notFoundMap,
+        [id, item.name, item.tmdbId, item.imdbId, item.tvdbId],
+        meta,
+      );
     } else if (item.kind === 'standard_episode') {
       const showKey =
         (item.ids.tvdb && `tvdb:${item.ids.tvdb}`) ||
@@ -242,7 +453,12 @@ export const buildSyncPayload = (
 
         showEntry = {
           title: item.seriesName,
+          ...(item.year ? { year: item.year } : {}),
           ids,
+          // Per Simkl docs, use_tvdb_anime_seasons: true is a safe no-op for non-anime TV shows
+          // and ensures multi-season anime fallbacks resolve by TVDB seasons instead of AniDB flat numbering.
+          useTvdbAnimeSeasons: Boolean(item.ids.tvdb),
+          useTmdbSeasons: !item.ids.tvdb && Boolean(item.ids.tmdb),
           seasons: new Map(),
         };
         showsMap.set(showKey, showEntry);
@@ -267,11 +483,11 @@ export const buildSyncPayload = (
         isAnime: false,
         isSpecial: item.isSpecial ?? item.seasonNumber === 0,
       };
-      notFoundMap.set(fallbackId, meta);
-      if (item.ids.tvdb) notFoundMap.set(item.ids.tvdb, meta);
-      if (item.ids.tmdb) notFoundMap.set(item.ids.tmdb, meta);
-      if (item.ids.imdb) notFoundMap.set(item.ids.imdb, meta);
-      if (item.seriesName) notFoundMap.set(item.seriesName, meta);
+      registerNotFoundMeta(
+        notFoundMap,
+        [fallbackId, item.ids.tvdb, item.ids.tmdb, item.ids.imdb, item.seriesName],
+        meta,
+      );
     } else if (item.kind === 'standard_movie') {
       const movieKey =
         (item.ids.tmdb && `tmdb:${item.ids.tmdb}`) ||
@@ -287,6 +503,7 @@ export const buildSyncPayload = (
 
         moviesMap.set(movieKey, {
           title: item.name,
+          ...(item.year ? { year: item.year } : {}),
           ids,
         });
       }
@@ -299,11 +516,11 @@ export const buildSyncPayload = (
         mediaType: 'movie',
         isAnime: false,
       };
-      notFoundMap.set(fallbackId, meta);
-      if (item.ids.tmdb) notFoundMap.set(item.ids.tmdb, meta);
-      if (item.ids.imdb) notFoundMap.set(item.ids.imdb, meta);
-      if (item.ids.tvdb) notFoundMap.set(item.ids.tvdb, meta);
-      if (item.name) notFoundMap.set(item.name, meta);
+      registerNotFoundMeta(
+        notFoundMap,
+        [fallbackId, item.ids.tmdb, item.ids.imdb, item.ids.tvdb, item.name],
+        meta,
+      );
     }
   }
 
@@ -311,7 +528,8 @@ export const buildSyncPayload = (
 
   if (moviesMap.size > 0) {
     payload.movies = Array.from(moviesMap.values()).map((m) => ({
-      title: m.title,
+      ...(m.title ? { title: m.title } : {}),
+      ...(m.year ? { year: m.year } : {}),
       ids: m.ids,
       status: 'completed',
     }));
@@ -329,8 +547,11 @@ export const buildSyncPayload = (
         }));
 
       return {
-        title: s.title,
+        ...(s.title ? { title: s.title } : {}),
+        ...(s.year ? { year: s.year } : {}),
         ids: s.ids,
+        ...(s.useTvdbAnimeSeasons ? { use_tvdb_anime_seasons: true } : {}),
+        ...(s.useTmdbSeasons ? { use_tmdb_seasons: true } : {}),
         seasons,
       };
     });
@@ -338,7 +559,8 @@ export const buildSyncPayload = (
 
   if (animeMap.size > 0) {
     payload.anime = Array.from(animeMap.values()).map((a) => ({
-      title: a.title,
+      ...(a.title ? { title: a.title } : {}),
+      ...(a.year ? { year: a.year } : {}),
       ids: a.ids,
       episodes: Array.from(a.episodes)
         .sort((a, b) => a - b)
@@ -349,21 +571,32 @@ export const buildSyncPayload = (
   return { payload, notFoundMap };
 };
 
+const isPayloadEmpty = (payload: SyncPayload): boolean =>
+  (!payload.movies || payload.movies.length === 0) &&
+  (!payload.shows || payload.shows.length === 0) &&
+  (!payload.anime || payload.anime.length === 0);
+
 export const sendSyncPayload = async (
   payload: SyncPayload,
   userToken: string,
   notFoundMap: Map<string, NotFoundMeta>,
   maxRetries: number = 3,
-): Promise<{ success: boolean; addedCount: number }> => {
+  allowFallbackRetry: boolean = true,
+): Promise<SendSyncPayloadResult> => {
+  if (isPayloadEmpty(payload)) {
+    return { success: true, addedCount: 0, notFoundCount: 0 };
+  }
+
   const { client_id, app_name } = appConfig.simkl;
+  const appName = app_name || 'jellyfin-tracker-sync';
   const url = new URL('https://api.simkl.com/sync/history');
   url.searchParams.set('client_id', client_id);
-  url.searchParams.set('app_name', app_name);
-  url.searchParams.set('app_version', '2.0');
+  url.searchParams.set('app-name', appName);
+  url.searchParams.set('app-version', '2.0');
 
   const headers = new Headers();
   headers.append('Content-Type', 'application/json');
-  headers.append('User-Agent', `${app_name}/2.0`);
+  headers.append('User-Agent', `${appName}/2.0`);
   headers.append('Authorization', `Bearer ${userToken}`);
 
   const bodyStr = JSON.stringify(payload);
@@ -407,33 +640,37 @@ export const sendSyncPayload = async (
         }
 
         logger.error(`Simkl sync failed with HTTP ${response.status}: ${errorText}`);
-        return { success: false, addedCount: 0 };
+        return { success: false, addedCount: 0, notFoundCount: 0 };
       }
 
       const data = (await response.json()) as SyncResponse;
       logger.debug('[Batch Scrobble] Simkl sync response:', JSON.stringify(data, null, 2));
 
-      // Check not_found items and trigger notifications
+      // Per Simkl docs, failed anime[] items are always returned inside not_found.shows.
       const allNotFound = [
         ...(data.not_found?.movies || []),
         ...(data.not_found?.shows || []),
         ...(data.not_found?.episodes || []),
-        ...((data.not_found as any)?.anime || []),
       ];
 
-      const notifiedIds = new Set<string>();
+      const fallbackQueue: ScrobbleQueueItem[] = [];
+      const handledIds = new Set<string>();
+      const unresolvedNotFoundMetas: NotFoundMeta[] = [];
+
       for (const nf of allNotFound) {
         let meta: NotFoundMeta | undefined;
 
         if (typeof nf === 'object' && nf) {
           const candidateKeys = [
+            nf.ids?.simkl,
+            nf.ids?.simkl_id,
             nf.ids?.anilist,
             nf.ids?.tvdb,
             nf.ids?.tmdb,
             nf.ids?.imdb,
             nf.title,
           ]
-            .filter(Boolean)
+            .filter((v) => v !== undefined && v !== null && v !== '')
             .map(String);
 
           for (const k of candidateKeys) {
@@ -442,31 +679,75 @@ export const sendSyncPayload = async (
               break;
             }
           }
-        } else if (nf) {
+        } else if (nf !== undefined && nf !== null) {
           meta = notFoundMap.get(String(nf));
         }
 
-        if (meta && !notifiedIds.has(meta.id)) {
-          notifiedIds.add(meta.id);
-          if (meta.isSpecial) {
-            logger.debug(
-              `[Batch Scrobble] Suppressing Simkl failure notification for special: ${meta.title} (${meta.id})`,
-            );
+        if (meta && !handledIds.has(meta.id)) {
+          handledIds.add(meta.id);
+
+          if (allowFallbackRetry && meta.fallbackItems && meta.fallbackItems.length > 0) {
+            if (meta.simklId !== undefined) {
+              logger.warn(
+                `[Batch Scrobble] Simkl returned not_found for cached Simkl ID ${meta.simklId} ("${meta.title}"). Invalidating cache entry and retrying via TVDB/TMDB fallback.`,
+              );
+              try {
+                defaultSimklResolver.invalidateEntry(meta.simklId);
+              } catch (invErr) {
+                logger.debug('[Batch Scrobble] Cache invalidation skipped:', invErr);
+              }
+            } else {
+              logger.warn(
+                `[Batch Scrobble] Simkl returned not_found for "${meta.title}" (${meta.id}). Retrying via TVDB/TMDB fallback.`,
+              );
+            }
+            fallbackQueue.push(...meta.fallbackItems);
           } else {
-            sendNotification({
-              title: `Failed to update Simkl for ${meta.mediaType}`,
-              body: `Item: ${meta.title}\nID: ${meta.id}\nLink: ${meta.link}`,
-            });
+            unresolvedNotFoundMetas.push(meta);
           }
         }
       }
 
-      const addedCount =
+      let addedCount =
         (data.added?.movies || 0) +
         (data.added?.episodes || 0) +
-        (data.added?.shows || 0) +
-        ((data.added as any)?.anime || 0);
-      return { success: true, addedCount };
+        (data.added?.shows || 0);
+      let notFoundCount = unresolvedNotFoundMetas.length;
+
+      // Notify for items that had no fallback retry
+      for (const meta of unresolvedNotFoundMetas) {
+        if (meta.isSpecial) {
+          logger.debug(
+            `[Batch Scrobble] Suppressing Simkl failure notification for special: ${meta.title} (${meta.id})`,
+          );
+        } else {
+          sendNotification({
+            title: `Failed to update Simkl for ${meta.mediaType}`,
+            body: `Item: ${meta.title}\nID: ${meta.id}\nLink: ${meta.link}`,
+          });
+        }
+      }
+
+      // Execute one fallback retry batch for any not_found anime items that carry TVDB/TMDB fallback info
+      if (allowFallbackRetry && fallbackQueue.length > 0) {
+        const { payload: fallbackPayload, notFoundMap: fallbackNotFoundMap } =
+          buildSyncPayload(fallbackQueue);
+        const fallbackResult = await sendSyncPayload(
+          fallbackPayload,
+          userToken,
+          fallbackNotFoundMap,
+          maxRetries,
+          false,
+        );
+        addedCount += fallbackResult.addedCount;
+        notFoundCount += fallbackResult.notFoundCount;
+      }
+
+      return {
+        success: notFoundCount === 0,
+        addedCount,
+        notFoundCount,
+      };
     } catch (error) {
       if (attempt < maxRetries) {
         const delayMs = process.env.NODE_ENV === 'test' ? 0 : (attempt + 1) * 2000;
@@ -477,11 +758,11 @@ export const sendSyncPayload = async (
         continue;
       }
       console.error('Error sending batch sync payload to Simkl after retries:', error);
-      return { success: false, addedCount: 0 };
+      return { success: false, addedCount: 0, notFoundCount: 0 };
     }
   }
 
-  return { success: false, addedCount: 0 };
+  return { success: false, addedCount: 0, notFoundCount: 0 };
 };
 
 interface UserQueueState {
@@ -521,7 +802,6 @@ export const enqueueScrobble = async (
   }
 
   if (queue.isFlushing) {
-    // Current flush will trigger next flush on completion if items remain
     return;
   }
 
@@ -561,15 +841,27 @@ export const flushUserQueue = async (username: string): Promise<void> => {
   const { payload, notFoundMap } = buildSyncPayload(itemsToFlush);
   const totalItems = itemsToFlush.length;
 
+  if (isPayloadEmpty(payload)) {
+    queue.isFlushing = false;
+    if (queue.items.length === 0) {
+      userQueues.delete(username);
+    }
+    return;
+  }
+
   logger.info(
     `[Batch Scrobble] Flushing ${totalItems} item(s) for user "${username}" in 1 request to Simkl...`,
   );
 
   try {
     const result = await sendSyncPayload(payload, userToken, notFoundMap);
-    if (result.success) {
+    if (result.success && result.notFoundCount === 0) {
       logger.info(
         `[Batch Scrobble] Successfully synced batch of ${totalItems} item(s) for user "${username}".`,
+      );
+    } else if (result.notFoundCount > 0) {
+      logger.warn(
+        `[Batch Scrobble] Batch sync for user "${username}" had ${result.notFoundCount} not_found item(s) (added: ${result.addedCount}).`,
       );
     } else {
       logger.warn(

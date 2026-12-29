@@ -11,6 +11,8 @@ import {
   setSeriesSyncRunner,
 } from '../overrides/series-debouncer';
 import { appConfig, getMediaServerConfig, validateConfig } from '../shared/config';
+import { SimklCacheDatabase } from '../simkl/cache-db';
+import { defaultSimklResolver } from '../simkl/resolver';
 import {
   buildEmbyUrl,
   defaultEmbyClient,
@@ -274,10 +276,13 @@ describe('Emby Media Server Adapter', () => {
     let originalFetch: typeof globalThis.fetch;
     let tempCatalogPath: string;
     let fetchMock: any;
+    let simklTestDb: SimklCacheDatabase;
 
     beforeEach(() => {
       clearSeriesSyncQueue();
       defaultEmbyClient.clearCache();
+      simklTestDb = new SimklCacheDatabase(':memory:');
+      defaultSimklResolver.setCacheDb(simklTestDb);
       originalConfig = JSON.parse(JSON.stringify(appConfig));
       originalFetch = globalThis.fetch;
       tempCatalogPath = `/tmp/test-emby-catalog-${Date.now()}-${Math.random().toString(36).slice(2)}.json`;
@@ -418,6 +423,8 @@ describe('Emby Media Server Adapter', () => {
 
     afterEach(() => {
       globalThis.fetch = originalFetch;
+      defaultSimklResolver.setCacheDb(null);
+      simklTestDb.close();
       clearSeriesSyncQueue();
       resetSeriesSyncRunner();
       defaultEmbyClient.clearCache();

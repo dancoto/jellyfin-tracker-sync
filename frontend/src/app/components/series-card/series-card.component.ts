@@ -1,5 +1,13 @@
 import { Component, computed, input, output, signal } from '@angular/core';
-import { CatalogEpisode, CatalogShow, OfficialEpisodeInfo, RawEpisodeOverride, RawShowOverride } from '../../models/types';
+import {
+  CachedSimklEpisodeInfo,
+  CatalogEpisode,
+  CatalogShow,
+  OfficialEpisodeInfo,
+  RawEpisodeOverride,
+  RawShowOverride,
+  SimklShowMappingsMap,
+} from '../../models/types';
 import { EpisodeRowComponent } from '../episode-row/episode-row.component';
 import {
   isEpisodeMissingAniList,
@@ -19,6 +27,7 @@ export interface EpisodeViewItem {
   episode: CatalogEpisode;
   exists: boolean;
   official: OfficialEpisodeInfo | null;
+  simkl: CachedSimklEpisodeInfo | null;
   override: RawEpisodeOverride | undefined;
 }
 
@@ -31,6 +40,7 @@ export interface SeasonViewItem {
   seasonSkipped: number;
   isSeasonAllSkipped: boolean;
   anilistUrl?: string;
+  simklUrl?: string;
 }
 
 @Component({
@@ -54,23 +64,27 @@ export class SeriesCardComponent {
   show = input.required<CatalogShow>();
   overrideShow = input<RawShowOverride | undefined>();
   officialShow = input<Record<string, Record<string, OfficialEpisodeInfo | null>> | undefined>();
+  simklShow = input<SimklShowMappingsMap | undefined>();
   isModified = input<boolean>(false);
   isOpen = input<boolean>(false);
   isSyncing = input<boolean>(false);
+  isFetchingSimkl = input<boolean>(false);
   mediaServerLabel = input<string>('Jellyfin');
 
   toggleOpen = output<void>();
   syncSeries = output<string>();
+  fetchSimklSeries = output<string>();
   saveSeries = output<string>();
   cancelSeries = output<string>();
   updateEpisode = output<{
     seasonNum: string;
     epNum: string;
-    field: 'anilistId' | 'anilistEpisode';
+    field: 'anilistId' | 'anilistEpisode' | 'simklId' | 'simklEpisode';
     value: string;
   }>();
   useOfficialEpisode = output<{ seasonNum: string; epNum: string }>();
   toggleSkipEpisode = output<{ seasonNum: string; epNum: string }>();
+  toggleSkipSimklEpisode = output<{ seasonNum: string; epNum: string }>();
   clearOverrideEpisode = output<{ seasonNum: string; epNum: string }>();
   applyBatchSeason = output<{ seasonNum: string; anilistId: number }>();
   applyOfficialSeason = output<{ seasonNum: string }>();
@@ -98,6 +112,11 @@ export class SeriesCardComponent {
     return `https://www.themoviedb.org/${type}/${encodeURIComponent(id)}`;
   });
 
+  simklSearchUrl = computed(() => {
+    const q = encodeURIComponent(this.show().title || '');
+    return `https://simkl.com/search/?type=anime&q=${q}`;
+  });
+
   batchInputs = signal<Record<string, string>>({});
 
   onExpandedChange(expanded: boolean) {
@@ -108,6 +127,10 @@ export class SeriesCardComponent {
 
   getOfficialEp(seasonNum: string, epNum: string): OfficialEpisodeInfo | null {
     return this.officialShow()?.[seasonNum]?.[epNum] ?? null;
+  }
+
+  getSimklEp(seasonNum: string, epNum: string): CachedSimklEpisodeInfo | null {
+    return this.simklShow()?.[seasonNum]?.[epNum] ?? null;
   }
 
   getOverrideEp(seasonNum: string, epNum: string): RawEpisodeOverride | undefined {
@@ -154,25 +177,31 @@ export class SeriesCardComponent {
     let overridden = 0;
     let skipped = 0;
     let total = 0;
+    let simklMapped = 0;
 
     const s = this.show();
     for (const [, season] of Object.entries(s.seasons || {})) {
+      const sKey = String(season.seasonNumber);
       for (const [eKey, ep] of Object.entries(season.episodes || {})) {
         total++;
-        if (this.isEpSkipped(String(season.seasonNumber), eKey)) {
+        if (this.isEpSkipped(sKey, eKey)) {
           skipped++;
-        } else if (this.isEpMissingAniList(String(season.seasonNumber), eKey)) {
+        } else if (this.isEpMissingAniList(sKey, eKey)) {
           if (isEpisodeOnDisk(ep, s)) {
             missing++;
           }
         }
-        if (this.isEpOverridden(String(season.seasonNumber), eKey)) {
+        if (this.isEpOverridden(sKey, eKey)) {
           overridden++;
+        }
+        const ovr = this.getOverrideEp(sKey, eKey);
+        if (!s.isPrivate && !ovr?.skipSimkl && (typeof ovr?.simklId === 'number' || this.getSimklEp(sKey, eKey))) {
+          simklMapped++;
         }
       }
     }
 
-    return { missing, overridden, skipped, total };
+    return { missing, overridden, skipped, total, simklMapped };
   });
 
   sortedSeasons = computed<SeasonViewItem[]>(() => {
@@ -188,10 +217,12 @@ export class SeriesCardComponent {
         let seasonOverridden = 0;
         let seasonSkipped = 0;
         let primaryAnilistId: number | null = null;
+        let primarySimkl: { id: number; slug?: string } | null = null;
 
         const episodes: EpisodeViewItem[] = rawEpisodes.map(([epNum, epObj]) => {
           const exists = isEpisodeOnDisk(epObj, s);
           const official = this.getOfficialEp(seasonNum, epNum);
+          const simkl = this.getSimklEp(seasonNum, epNum);
           const override = this.getOverrideEp(seasonNum, epNum);
 
           if (isEpisodeSkipped(override)) {
@@ -213,11 +244,20 @@ export class SeriesCardComponent {
             }
           }
 
+          if (primarySimkl === null && !s.isPrivate && !override?.skipSimkl) {
+            if (override && typeof override.simklId === 'number') {
+              primarySimkl = { id: override.simklId, slug: simkl?.simklId === override.simklId ? simkl.slug : undefined };
+            } else if (simkl) {
+              primarySimkl = { id: simkl.simklId, slug: simkl.slug };
+            }
+          }
+
           return {
             epNum,
             episode: epObj,
             exists,
             official,
+            simkl,
             override,
           };
         });
@@ -239,6 +279,12 @@ export class SeriesCardComponent {
         const anilistUrl = primaryAnilistId
           ? `https://anilist.co/anime/${primaryAnilistId}`
           : undefined;
+        const resolvedPrimarySimkl = primarySimkl as { id: number; slug?: string } | null;
+        const simklUrl = resolvedPrimarySimkl
+          ? resolvedPrimarySimkl.slug
+            ? `https://simkl.com/anime/${resolvedPrimarySimkl.id}/${resolvedPrimarySimkl.slug}`
+            : `https://simkl.com/anime/${resolvedPrimarySimkl.id}`
+          : undefined;
 
         return {
           seasonNum,
@@ -249,6 +295,7 @@ export class SeriesCardComponent {
           seasonSkipped,
           isSeasonAllSkipped,
           anilistUrl,
+          simklUrl,
         };
       });
   });

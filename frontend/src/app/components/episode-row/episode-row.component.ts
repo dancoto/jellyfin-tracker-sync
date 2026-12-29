@@ -1,7 +1,11 @@
 import { Component, computed, input, output } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatTooltip } from '@angular/material/tooltip';
-import { OfficialEpisodeInfo, RawEpisodeOverride } from '../../models/types';
+import {
+  CachedSimklEpisodeInfo,
+  OfficialEpisodeInfo,
+  RawEpisodeOverride,
+} from '../../models/types';
 import {
   isEpisodeMissingAniList,
   isEpisodeOverridden,
@@ -24,15 +28,22 @@ export class EpisodeRowComponent {
   epName = input.required<string>();
   exists = input<boolean>(false);
   isMovie = input<boolean>(false);
+  isPrivate = input<boolean>(false);
   official = input<OfficialEpisodeInfo | null | undefined>();
+  simkl = input<CachedSimklEpisodeInfo | null | undefined>();
   override = input<RawEpisodeOverride | undefined>();
 
-  updateField = output<{ field: 'anilistId' | 'anilistEpisode'; value: string }>();
+  updateField = output<{
+    field: 'anilistId' | 'anilistEpisode' | 'simklId' | 'simklEpisode';
+    value: string;
+  }>();
   useOfficial = output<void>();
   toggleSkip = output<void>();
+  toggleSkipSimkl = output<void>();
   clearOverride = output<void>();
 
   isAniListSkipped = computed(() => isEpisodeSkipped(this.override()));
+  isSimklSkipped = computed(() => Boolean(this.override()?.skipSimkl));
   isMissingAniList = computed(() =>
     isEpisodeMissingAniList(this.override(), this.official())
   );
@@ -99,6 +110,69 @@ export class EpisodeRowComponent {
     return off ? off.anilistEpisode : this.epNum();
   });
 
+  simklLink = computed(() => {
+    const ovr = this.override();
+    const cached = this.simkl();
+    if (ovr && typeof ovr.simklId === 'number') {
+      const slug = cached?.simklId === ovr.simklId ? cached.slug : undefined;
+      return slug
+        ? `https://simkl.com/anime/${ovr.simklId}/${slug}`
+        : `https://simkl.com/anime/${ovr.simklId}`;
+    }
+    if (cached) {
+      return cached.slug
+        ? `https://simkl.com/anime/${cached.simklId}/${cached.slug}`
+        : `https://simkl.com/anime/${cached.simklId}`;
+    }
+    return undefined;
+  });
+
+  simklTooltip = computed(() => {
+    const ovr = this.override();
+    const cached = this.simkl();
+    if (ovr?.skipSimkl) return 'Simkl scrobbling skipped for this episode';
+    if (ovr && typeof ovr.simklId === 'number') {
+      return `Manual Simkl override (Simkl ${ovr.simklId}, Ep ${ovr.simklEpisode ?? this.epNum()})`;
+    }
+    if (cached) {
+      const parts = [
+        cached.title ? `${cached.title}` : `Simkl ${cached.simklId}`,
+        cached.animeType ? `[${cached.animeType}]` : '',
+        `via ${cached.matchSource}`,
+      ].filter(Boolean);
+      return parts.join(' · ');
+    }
+    return 'Not in Simkl cache yet — click "Fetch Simkl" on this series to populate';
+  });
+
+  simklIdValue = computed(() => {
+    const ovr = this.override();
+    if (ovr && typeof ovr.simklId === 'number') {
+      return String(ovr.simklId);
+    }
+    return '';
+  });
+
+  simklIdPlaceholder = computed(() => {
+    if (this.isSimklSkipped()) return 'skipped';
+    const cached = this.simkl();
+    return cached ? String(cached.simklId) : 'auto';
+  });
+
+  simklEpisodeValue = computed(() => {
+    const ovr = this.override();
+    if (ovr?.simklEpisode !== undefined && ovr?.simklEpisode !== null) {
+      return ovr.simklEpisode;
+    }
+    const cached = this.simkl();
+    return cached ? cached.episode : '';
+  });
+
+  simklEpisodePlaceholder = computed(() => {
+    const cached = this.simkl();
+    return cached ? String(cached.episode) : this.epNum();
+  });
+
   onIdChange(event: Event) {
     const val = (event.target as HTMLInputElement).value;
     this.updateField.emit({ field: 'anilistId', value: val });
@@ -107,5 +181,15 @@ export class EpisodeRowComponent {
   onEpisodeChange(event: Event) {
     const val = (event.target as HTMLInputElement).value;
     this.updateField.emit({ field: 'anilistEpisode', value: val });
+  }
+
+  onSimklIdChange(event: Event) {
+    const val = (event.target as HTMLInputElement).value;
+    this.updateField.emit({ field: 'simklId', value: val });
+  }
+
+  onSimklEpisodeChange(event: Event) {
+    const val = (event.target as HTMLInputElement).value;
+    this.updateField.emit({ field: 'simklEpisode', value: val });
   }
 }

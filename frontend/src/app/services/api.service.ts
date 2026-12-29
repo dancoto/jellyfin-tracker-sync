@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   CatalogSyncApiResponse,
+  FetchSimklSeriesApiResponse,
   OverridesApiResponse,
   RawShowOverride,
   RawTvdbOverrides,
@@ -58,5 +59,12 @@ export class ApiService {
 
   syncSeries(tvdbId: string): Observable<SeriesSyncApiResponse> {
     return this.http.post<SeriesSyncApiResponse>('/api/catalog/sync-series', { tvdbId });
+  }
+
+  fetchSimklSeries(tvdbId: string, forceRefresh: boolean = true): Observable<FetchSimklSeriesApiResponse> {
+    return this.http.post<FetchSimklSeriesApiResponse>('/api/simkl/fetch-series', {
+      tvdbId,
+      forceRefresh,
+    });
   }
 }

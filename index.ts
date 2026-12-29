@@ -4,6 +4,7 @@ import { defaultAnimeResolver } from './anime';
 import { handleWebhook } from './main';
 import { parseWebhookRequest, type MediaServerType } from './media-server';
 import {
+  handleFetchSimklSeries,
   handleGetOverrides,
   handleImportOverrides,
   handleRetireRedundantOverrides,
@@ -25,6 +26,7 @@ import { serveSpa, serveStaticOrSpaFallback } from './server/static';
 import { initLogger } from './shared/logger';
 import { getMediaServerConfig, getMediaServerLabel } from './shared/config';
 import { flushAllQueues } from './simkl/batcher';
+import { closeDefaultSimklCacheDb } from './simkl/cache-db';
 
 // Re-exports for backwards compatibility
 export { checkAndRefreshExpiringTokens } from './server/scheduler';
@@ -77,6 +79,7 @@ const server = Bun.serve({
     '/api/catalog/sync': { POST: handleSyncCatalog },
     '/api/catalog/sync-series': { POST: handleSyncSeries },
     '/api/series/sync': { POST: handleSyncSeries },
+    '/api/simkl/fetch-series': { POST: handleFetchSimklSeries },
     '/api/overrides/retire-redundant': { POST: (req) => handleRetireRedundantOverrides(req) },
 
     // OAuth routes
@@ -135,6 +138,7 @@ const handleShutdown = async (signal: string) => {
     await flushAllAniListQueues();
     await flushAllPendingSeriesSync();
     defaultAnimeResolver.close();
+    closeDefaultSimklCacheDb();
     closeCatalogDb();
   } catch (err) {
     console.error('Error flushing queues during shutdown:', err);
