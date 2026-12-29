@@ -1631,6 +1631,70 @@ describe('Main Webhook Handler', () => {
     ]);
   });
 
+  test('should scrobble anime movies resolved to Simkl anime catalog as flat episodes (single-part Ep 1 and multi-part Ep N)', async () => {
+    const now = Date.now();
+    simklTestDb.upsertEntry({
+      simklId: 436948,
+      slug: 'eiga-koe-no-katachi',
+      title: 'Eiga Koe no Katachi',
+      mediaType: 'anime',
+      animeType: 'movie',
+      status: 'ended',
+      totalEpisodes: 1,
+      anilistId: 164,
+      tmdbId: '12345',
+      fetchedAt: now,
+    });
+
+    await handleWebhook({
+      NotificationUsername: 'test-user',
+      ItemType: 'Movie',
+      Name: 'A Silent Voice',
+      LibraryName: 'Anime Movies',
+      NotificationType: 'PlaybackStop',
+      RunTimeTicks: 1000,
+      PlaybackPositionTicks: 900,
+      Provider_tmdb: '12345',
+    } as any);
+
+    // Multi-part movie with manual simklId + simklEpisode override (Part 2)
+    const tvdbOverrides = TvdbOverridesIndex.parse({
+      '7398': {
+        title: 'Attack on Titan: Wings of Freedom',
+        seasons: {
+          '0': {
+            episodes: {
+              '1': { simklId: 49394, simklEpisode: 2, skipAniList: true },
+            },
+          },
+        },
+      },
+    });
+    defaultAnimeResolver.setIndices(null, null, null, tvdbOverrides);
+
+    await handleWebhook({
+      NotificationUsername: 'test-user',
+      ItemType: 'Movie',
+      Name: 'Attack on Titan: Wings of Freedom',
+      LibraryName: 'Anime Movies',
+      NotificationType: 'PlaybackStop',
+      RunTimeTicks: 1000,
+      PlaybackPositionTicks: 900,
+      Provider_tvdb: '7398',
+    } as any);
+
+    const historyCalls = fetchMock.mock.calls.filter((c: any) =>
+      c[0].toString().includes('api.simkl.com/sync/history'),
+    );
+    expect(historyCalls.length).toBe(2);
+    expect(JSON.parse(historyCalls[0][1].body).anime).toEqual([
+      { ids: { simkl: 436948 }, episodes: [{ number: 1 }] },
+    ]);
+    expect(JSON.parse(historyCalls[1][1].body).anime).toEqual([
+      { ids: { simkl: 49394 }, episodes: [{ number: 2 }] },
+    ]);
+  });
+
   describe('Continuous Sync (ItemAdded Webhooks)', () => {
     test('should queue and sync series when ItemAdded received for an episode in Anime library without requiring user token', async () => {
       const syncMock = mock(async (tvdbId: string, _options?: any) => ({

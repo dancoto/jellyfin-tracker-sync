@@ -35,6 +35,9 @@ export interface SimklEpisodeMatch {
 
 export interface SimklMovieMatch {
   simklId: number;
+  mediaType: 'anime' | 'movie';
+  simklEpisode?: number;
+  totalEpisodes?: number;
   slug?: string;
   title?: string;
   animeType?: string;
@@ -92,6 +95,7 @@ export interface SimklMovieLookupQuery {
   anilistId?: number;
   override?: {
     simklId?: number;
+    simklEpisode?: number;
     skipSimkl?: boolean;
   };
   forceRefresh?: boolean;
@@ -937,6 +941,8 @@ export class SimklResolver {
       if (entry) {
         return {
           simklId: entry.simklId,
+          mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
+          totalEpisodes: entry.totalEpisodes,
           slug: entry.slug,
           title: entry.title,
           animeType: entry.animeType,
@@ -953,6 +959,8 @@ export class SimklResolver {
       if (movieEntry) {
         return {
           simklId: movieEntry.simklId,
+          mediaType: movieEntry.mediaType === 'movie' ? 'movie' : 'anime',
+          totalEpisodes: movieEntry.totalEpisodes,
           slug: movieEntry.slug,
           title: movieEntry.title,
           animeType: movieEntry.animeType,
@@ -969,6 +977,8 @@ export class SimklResolver {
       if (movieEntry) {
         return {
           simklId: movieEntry.simklId,
+          mediaType: movieEntry.mediaType === 'movie' ? 'movie' : 'anime',
+          totalEpisodes: movieEntry.totalEpisodes,
           slug: movieEntry.slug,
           title: movieEntry.title,
           animeType: movieEntry.animeType,
@@ -982,6 +992,8 @@ export class SimklResolver {
       if (entry && (entry.mediaType === 'movie' || entry.animeType === 'movie')) {
         return {
           simklId: entry.simklId,
+          mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
+          totalEpisodes: entry.totalEpisodes,
           slug: entry.slug,
           title: entry.title,
           animeType: entry.animeType,
@@ -999,8 +1011,15 @@ export class SimklResolver {
     }
     if (query.override?.simklId !== undefined) {
       const existing = this.getCache().getEntry(query.override.simklId);
+      const mediaType: 'anime' | 'movie' =
+        existing?.mediaType === 'movie' && query.override.simklEpisode === undefined
+          ? 'movie'
+          : 'anime';
       return {
         simklId: query.override.simklId,
+        mediaType,
+        simklEpisode: query.override.simklEpisode,
+        totalEpisodes: existing?.totalEpisodes,
         slug: existing?.slug,
         title: existing?.title,
         animeType: existing?.animeType,
@@ -1044,6 +1063,8 @@ export class SimklResolver {
             cache.setLookup(lookupKey, entry.simklId);
             return {
               simklId: entry.simklId,
+              mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
+              totalEpisodes: entry.totalEpisodes,
               slug: entry.slug,
               title: entry.title,
               animeType: entry.animeType,
@@ -1072,6 +1093,8 @@ export class SimklResolver {
             cache.setLookup(lookupKey, entry.simklId);
             return {
               simklId: entry.simklId,
+              mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
+              totalEpisodes: entry.totalEpisodes,
               slug: entry.slug,
               title: entry.title,
               animeType: entry.animeType,
@@ -1098,6 +1121,8 @@ export class SimklResolver {
             cache.setLookup(lookupKey, entry.simklId);
             return {
               simklId: entry.simklId,
+              mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
+              totalEpisodes: entry.totalEpisodes,
               slug: entry.slug,
               title: entry.title,
               animeType: entry.animeType,
@@ -1124,6 +1149,8 @@ export class SimklResolver {
             cache.setLookup(lookupKey, entry.simklId);
             return {
               simklId: entry.simklId,
+              mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
+              totalEpisodes: entry.totalEpisodes,
               slug: entry.slug,
               title: entry.title,
               animeType: entry.animeType,
@@ -1158,6 +1185,8 @@ export class SimklResolver {
             cache.setLookup(lookupKey, entry.simklId);
             return {
               simklId: entry.simklId,
+              mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
+              totalEpisodes: entry.totalEpisodes,
               slug: entry.slug,
               title: entry.title,
               animeType: entry.animeType,

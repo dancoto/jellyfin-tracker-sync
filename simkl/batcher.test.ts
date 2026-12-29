@@ -341,21 +341,39 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
       },
       {
         kind: 'anime_movie',
-        simklId: 39079,
-        name: 'Spirited Away',
-        tmdbId: '129',
+        simklId: 436948,
+        simklMediaType: 'anime',
+        name: 'A Silent Voice',
+        tmdbId: '378064',
+      },
+      {
+        kind: 'anime_movie',
+        simklId: 49394,
+        simklMediaType: 'anime',
+        simklEpisode: 2,
+        name: 'AOT: Wings of Freedom',
+        tmdbId: '330081',
+      },
+      {
+        kind: 'anime_movie',
+        simklId: 472214,
+        simklMediaType: 'movie',
+        name: 'Non-Anime Film',
+        tmdbId: '27205',
       },
     ]);
 
     expect(payload.anime).toEqual([
       { ids: { simkl: 931899 }, episodes: [{ number: 1 }] },
       { ids: { simkl: 38688 }, episodes: [{ number: 1 }] },
+      { ids: { simkl: 436948 }, episodes: [{ number: 1 }] },
+      { ids: { simkl: 49394 }, episodes: [{ number: 2 }] },
     ]);
     expect(payload.shows).toEqual([
       { ids: { simkl: 39687 }, seasons: [{ number: 0, episodes: [{ number: 1 }] }] },
     ]);
     expect(payload.movies).toEqual([
-      { ids: { simkl: 39079 }, status: 'completed' },
+      { ids: { simkl: 472214 }, status: 'completed' },
     ]);
   });
 

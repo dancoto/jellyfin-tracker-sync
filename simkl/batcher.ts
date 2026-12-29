@@ -26,6 +26,8 @@ export type ScrobbleQueueItem =
   | {
       kind: 'anime_movie';
       simklId?: number;
+      simklMediaType?: 'anime' | 'movie';
+      simklEpisode?: number;
       slug?: string;
       anilistId?: number;
       name: string;
@@ -362,11 +364,31 @@ export const buildSyncPayload = (
       );
     } else if (item.kind === 'anime_movie') {
       if (item.simklId !== undefined && Number.isInteger(item.simklId)) {
-        const movieKey = `simkl:${item.simklId}`;
-        if (!moviesMap.has(movieKey)) {
-          moviesMap.set(movieKey, {
-            ids: { simkl: item.simklId },
-          });
+        // Simkl models anime movies under its anime catalog (/anime/{id}) as 1-N flat episodes
+        // ("Complete Movie" = ep 1, or parts 1..N for multi-part films like Kara no Kyoukai / AOT films).
+        // Only send under payload.movies when Simkl explicitly classifies the ID as a non-anime movie
+        // and no specific part/episode number was requested.
+        const useMoviesEnvelope =
+          item.simklMediaType === 'movie' && item.simklEpisode === undefined;
+
+        if (useMoviesEnvelope) {
+          const movieKey = `simkl:${item.simklId}`;
+          if (!moviesMap.has(movieKey)) {
+            moviesMap.set(movieKey, {
+              ids: { simkl: item.simklId },
+            });
+          }
+        } else {
+          const animeKey = `simkl:${item.simklId}`;
+          let animeEntry = animeMap.get(animeKey);
+          if (!animeEntry) {
+            animeEntry = {
+              ids: { simkl: item.simklId },
+              episodes: new Set(),
+            };
+            animeMap.set(animeKey, animeEntry);
+          }
+          animeEntry.episodes.add(item.simklEpisode ?? 1);
         }
 
         const fallbackItem: ScrobbleQueueItem | undefined =
@@ -383,9 +405,10 @@ export const buildSyncPayload = (
               }
             : undefined;
 
+        const section = useMoviesEnvelope ? 'movies' : 'anime';
         const simklLink = item.slug
-          ? `https://simkl.com/anime/${item.simklId}/${item.slug}`
-          : `https://simkl.com/anime/${item.simklId}`;
+          ? `https://simkl.com/${section}/${item.simklId}/${item.slug}`
+          : `https://simkl.com/${section}/${item.simklId}`;
         const meta: NotFoundMeta = {
           id: String(item.simklId),
           title: item.name,

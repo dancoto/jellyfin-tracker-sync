@@ -294,12 +294,17 @@ export const processAnimeMovieScrobble = async (
         title: event.name,
         year: event.year,
         anilistId: effectiveAnilistId,
-        override: resolved?.simkl ? { simklId: resolved.simkl.simklId } : undefined,
+        override: resolved?.simkl
+          ? {
+              simklId: resolved.simkl.simklId,
+              simklEpisode: resolved.simkl.episode,
+            }
+          : undefined,
       });
 
       if (simklMatch) {
         logger.info(
-          `[Simkl] Mapped anime movie "${event.name}" -> Simkl ${simklMatch.simklId} (${simklMatch.source})`,
+          `[Simkl] Mapped anime movie "${event.name}" -> Simkl ${simklMatch.simklId}${simklMatch.mediaType === 'anime' ? ` Ep ${simklMatch.simklEpisode ?? 1}` : ''} (${simklMatch.source})`,
         );
         try {
           await enqueueScrobble(
@@ -308,6 +313,8 @@ export const processAnimeMovieScrobble = async (
             {
               kind: 'anime_movie',
               simklId: simklMatch.simklId,
+              simklMediaType: simklMatch.mediaType,
+              simklEpisode: simklMatch.simklEpisode,
               slug: simklMatch.slug,
               anilistId: effectiveAnilistId,
               name: event.name,
