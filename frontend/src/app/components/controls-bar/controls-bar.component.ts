@@ -44,7 +44,7 @@ export class ControlsBarComponent {
     overrides: number;
     skipped: number;
     complete: number;
-    missingTmdb: number;
+    missingSimkl: number;
   }>();
 
   searchChange = output<string>();

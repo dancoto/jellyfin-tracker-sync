@@ -10,13 +10,14 @@ import {
   calculateStatsSummary,
   clearEpisodeOverride,
   countMissingInShow,
+  countMissingSimklInShow,
   countOverriddenInShow,
   countSkippedInShow,
   filterAndSortShows,
   getOfficialEp,
   getOverrideEp,
-  hasShowTmdbId,
   isEpisodeMissingAniList,
+  isEpisodeMissingSimkl,
   isEpisodeOnDisk,
   isEpisodeOverridden,
   isEpisodeSkipped,
@@ -201,7 +202,8 @@ describe('OverridesStore Utils', () => {
       expect(stats.skippedEpisodes).toBe(1);
       expect(stats.unmappedEpisodes).toBe(1);
       expect(stats.mappedEpisodes).toBe(2);
-      expect(stats.missingTmdbShows).toBe(2);
+      expect(stats.missingSimklShows).toBe(2);
+      expect(stats.missingSimklEpisodes).toBe(4);
     });
 
     it('calculateFilterCounts counts categories accurately', () => {
@@ -211,18 +213,22 @@ describe('OverridesStore Utils', () => {
       expect(counts.complete).toBe(1); // 12345 has 0 missing
       expect(counts.overrides).toBe(1);
       expect(counts.skipped).toBe(1);
-      expect(counts.missingTmdb).toBe(2);
+      expect(counts.missingSimkl).toBe(2);
     });
 
-    it('hasShowTmdbId and missing-tmdb stats/filter accurately detect missing TMDB IDs', () => {
-      const catalogWithTmdb: Record<string, CatalogShow> = {
+    it('isEpisodeMissingSimkl and missing-simkl stats/filter accurately detect missing Simkl mappings and exclude private shows', () => {
+      const catalogWithPrivate: Record<string, CatalogShow> = {
         '12345': {
           ...sampleCatalog['12345'],
           tmdbId: '54321',
         },
-        'tmdb-98765': {
-          tvdbId: 'tmdb-98765',
-          title: 'TMDB Only Show',
+        '67890': {
+          ...sampleCatalog['67890'],
+        },
+        'priv-1': {
+          tvdbId: 'priv-1',
+          title: 'Private Anime',
+          isPrivate: true,
           seasons: {
             '1': {
               seasonNumber: 1,
@@ -230,39 +236,71 @@ describe('OverridesStore Utils', () => {
             },
           },
         },
-        '67890': {
-          ...sampleCatalog['67890'],
+      };
+
+      // 12345 has S1E1 + S1E2 cached in Simkl and S1E3 skipped for Simkl -> 0 missing Simkl
+      const simklData = {
+        '12345': {
+          '1': {
+            '1': { simklId: 39687, season: 1, episode: 1, matchSource: 'anilist' as const },
+            '2': { simklId: 39687, season: 1, episode: 2, matchSource: 'anilist' as const },
+            '3': null,
+          },
+        },
+      };
+      const overridesWithSkipSimkl: RawTvdbOverrides = {
+        '12345': {
+          ...sampleOverrides['12345'],
+          seasons: {
+            '1': {
+              episodes: {
+                ...(sampleOverrides['12345'].seasons?.['1']?.episodes ?? {}),
+                '3': { skipAniList: true, skipSimkl: true },
+              },
+            },
+          },
         },
       };
 
-      expect(hasShowTmdbId('12345', catalogWithTmdb['12345'])).toBe(true);
-      expect(hasShowTmdbId('tmdb-98765', catalogWithTmdb['tmdb-98765'])).toBe(true);
-      expect(hasShowTmdbId('67890', catalogWithTmdb['67890'])).toBe(false);
+      expect(isEpisodeMissingSimkl(undefined, simklData['12345']['1']['1'])).toBe(false);
+      expect(isEpisodeMissingSimkl({ skipSimkl: true }, null)).toBe(false);
+      expect(isEpisodeMissingSimkl({ simklId: 123 }, null)).toBe(false);
+      expect(isEpisodeMissingSimkl(undefined, null)).toBe(true);
 
-      const stats = calculateStatsSummary(catalogWithTmdb, sampleOverrides, sampleOfficial);
-      expect(stats.missingTmdbShows).toBe(1);
+      expect(countMissingSimklInShow(overridesWithSkipSimkl, simklData, '12345', catalogWithPrivate['12345'])).toBe(0);
+      expect(countMissingSimklInShow(overridesWithSkipSimkl, simklData, '67890', catalogWithPrivate['67890'])).toBe(1);
+      expect(countMissingSimklInShow(overridesWithSkipSimkl, simklData, 'priv-1', catalogWithPrivate['priv-1'])).toBe(0);
 
-      const counts = calculateFilterCounts(catalogWithTmdb, sampleOverrides, sampleOfficial);
-      expect(counts.missingTmdb).toBe(1);
+      // Even with includePrivate = true, priv-1 is excluded from missing Simkl
+      const stats = calculateStatsSummary(catalogWithPrivate, overridesWithSkipSimkl, sampleOfficial, true, simklData);
+      expect(stats.missingSimklShows).toBe(1);
+      expect(stats.missingSimklEpisodes).toBe(1);
 
-      const missingTmdbShows = filterAndSortShows(
-        catalogWithTmdb,
-        sampleOverrides,
+      const counts = calculateFilterCounts(catalogWithPrivate, overridesWithSkipSimkl, sampleOfficial, true, simklData);
+      expect(counts.missingSimkl).toBe(1);
+
+      const missingSimklShows = filterAndSortShows(
+        catalogWithPrivate,
+        overridesWithSkipSimkl,
         sampleOfficial,
         '',
-        'missing-tmdb',
-        'title-asc'
+        'missing-simkl',
+        'missing-simkl-desc',
+        true,
+        simklData
       );
-      expect(missingTmdbShows).toHaveLength(1);
-      expect(missingTmdbShows[0][0]).toBe('67890');
+      expect(missingSimklShows).toHaveLength(1);
+      expect(missingSimklShows[0][0]).toBe('67890');
 
       const searchByTmdb = filterAndSortShows(
-        catalogWithTmdb,
-        sampleOverrides,
+        catalogWithPrivate,
+        overridesWithSkipSimkl,
         sampleOfficial,
         '54321',
         'all',
-        'title-asc'
+        'title-asc',
+        true,
+        simklData
       );
       expect(searchByTmdb).toHaveLength(1);
       expect(searchByTmdb[0][0]).toBe('12345');
