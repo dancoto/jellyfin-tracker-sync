@@ -484,6 +484,45 @@ export class SimklCacheDatabase {
     return Boolean(row?.ok);
   }
 
+  public getEpisodesForEntry(simklId: number): SimklCachedEpisodeRow[] {
+    const rows = this.db
+      .prepare(`
+        SELECT
+          simkl_id, simkl_season, simkl_episode, episode_type, title,
+          tvdb_id, tvdb_season, tvdb_episode, tmdb_id, tmdb_season, tmdb_episode
+        FROM simkl_episode_map
+        WHERE simkl_id = ?
+        ORDER BY simkl_season DESC, simkl_episode ASC
+      `)
+      .all(simklId) as Array<{
+      simkl_id: number;
+      simkl_season: number;
+      simkl_episode: number;
+      episode_type: 'episode' | 'special';
+      title: string | null;
+      tvdb_id: string | null;
+      tvdb_season: number | null;
+      tvdb_episode: number | null;
+      tmdb_id: string | null;
+      tmdb_season: number | null;
+      tmdb_episode: number | null;
+    }>;
+
+    return rows.map((r) => ({
+      simklId: r.simkl_id,
+      simklSeason: r.simkl_season,
+      simklEpisode: r.simkl_episode,
+      episodeType: r.episode_type,
+      title: r.title ?? undefined,
+      tvdbId: r.tvdb_id ?? undefined,
+      tvdbSeason: r.tvdb_season ?? undefined,
+      tvdbEpisode: r.tvdb_episode ?? undefined,
+      tmdbId: r.tmdb_id ?? undefined,
+      tmdbSeason: r.tmdb_season ?? undefined,
+      tmdbEpisode: r.tmdb_episode ?? undefined,
+    }));
+  }
+
   public findEpisodeByTvdb(
     tvdbId: string,
     season: number,
