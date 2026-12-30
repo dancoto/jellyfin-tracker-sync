@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { appConfig } from '../shared/config';
 import { SimklCacheDatabase } from './cache-db';
-import { SimklResolver } from './resolver';
+import {
+  extractMoviePartNumber,
+  matchMovieEpisodeByTitle,
+  SimklResolver,
+} from './resolver';
 
 describe('SimklResolver', () => {
   let db: SimklCacheDatabase;
@@ -522,5 +526,109 @@ describe('SimklResolver', () => {
       anilistByEpisode: { '0': { '1': { anilistId: 6704, anilistEpisode: 1 } } },
     });
     expect(uiMap['0']?.['1']).toBeNull();
+  });
+
+  test('resolves multi-part anime movies (Kizumonogatari 36162 & Kara no Kyoukai 39881) when ids.anilist is omitted', async () => {
+    expect(extractMoviePartNumber('Kizumonogatari Part 1: Tekketsu', 3)).toBe(1);
+    expect(extractMoviePartNumber('Kizumonogatari Part 2: Nekketsu', 3)).toBe(2);
+    expect(extractMoviePartNumber('Kizumonogatari III: Reiketsu-hen', 3)).toBe(3);
+    expect(extractMoviePartNumber('I Want to Eat Your Pancreas', 3)).toBeUndefined();
+    expect(extractMoviePartNumber('The Garden of Sinners Chapter 4: The Hollow Shrine', 7)).toBe(4);
+
+    expect(
+      matchMovieEpisodeByTitle('Kizumonogatari Part 2: Hot-Blooded', [
+        { simklId: 36162, simklSeason: 1, simklEpisode: 1, episodeType: 'episode', title: 'Iron-Blooded Arc' },
+        { simklId: 36162, simklSeason: 1, simklEpisode: 2, episodeType: 'episode', title: 'Hot-Blooded Arc' },
+        { simklId: 36162, simklSeason: 1, simklEpisode: 3, episodeType: 'episode', title: 'Cold-Blooded Arc' },
+      ]),
+    ).toBe(2);
+
+    const fetchMock = mock(async (url: string | URL) => {
+      const u = url.toString();
+      if (u.includes('/redirect') && (u.includes('anilist=9260') || u.includes('anilist=21399') || u.includes('anilist=21400'))) {
+        return new Response(null, {
+          status: 301,
+          headers: { location: 'https://simkl.com/anime/36162/kizumonogatari' },
+        });
+      }
+      if (u.includes('/anime/36162?')) {
+        return new Response(
+          JSON.stringify({
+            title: 'Kizumonogatari',
+            en_title: 'Kizumonogatari Part 1: Iron-Blooded',
+            anime_type: 'movie',
+            status: 'ended',
+            total_episodes: 3,
+            ids: { simkl: 36162, slug: 'kizumonogatari', mal: '9260', tmdb: '357786', tvdb: '13613' },
+            ext_ids: {
+              mal: [
+                { ext_id: '31757', seasons: [1], episodes: [2], ext_seasons: null, ext_episodes: [1] },
+                { ext_id: '31758', seasons: [1], episodes: [3], ext_seasons: null, ext_episodes: [1] },
+              ],
+            },
+          }),
+        );
+      }
+      if (u.includes('/anime/episodes/36162')) {
+        return new Response(
+          JSON.stringify([
+            { episode: 1, type: 'episode', title: 'Iron-Blooded Arc' },
+            { episode: 2, type: 'episode', title: 'Hot-Blooded Arc' },
+            { episode: 3, type: 'episode', title: 'Cold-Blooded Arc' },
+          ]),
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const p1 = await resolver.resolveMovie({
+      title: 'Kizumonogatari Part 1: Tekketsu',
+      anilistId: 9260,
+      tmdbId: '357786',
+    });
+    expect(p1?.simklId).toBe(36162);
+    expect(p1?.mediaType).toBe('anime');
+    expect(p1?.simklEpisode).toBe(1);
+
+    const p2 = await resolver.resolveMovie({
+      title: 'Kizumonogatari Part 2: Nekketsu',
+      anilistId: 21399,
+      tmdbId: '390635',
+    });
+    expect(p2?.simklId).toBe(36162);
+    expect(p2?.mediaType).toBe('anime');
+    expect(p2?.simklEpisode).toBe(2);
+
+    const p3 = await resolver.resolveMovie({
+      title: 'Kizumonogatari Part 3: Reiketsu',
+      anilistId: 21400,
+      tmdbId: '390636',
+    });
+    expect(p3?.simklId).toBe(36162);
+    expect(p3?.mediaType).toBe('anime');
+    expect(p3?.simklEpisode).toBe(3);
+
+    // Pure SQLite UI cache lookups return exact parts 1, 2, 3 with 0 HTTP calls
+    const callsBefore = fetchMock.mock.calls.length;
+    const uiP2 = resolver.lookupCachedShowSimklMap({
+      tvdbId: 'tmdb-390635',
+      tmdbId: '390635',
+      isMovie: true,
+      seasons: { '0': { seasonNumber: 0, episodes: { '1': { episodeNumber: 1 } } } },
+      anilistByEpisode: { '0': { '1': { anilistId: 21399, anilistEpisode: 1 } } },
+    });
+    const uiP3 = resolver.lookupCachedShowSimklMap({
+      tvdbId: 'tmdb-390636',
+      tmdbId: '390636',
+      isMovie: true,
+      seasons: { '0': { seasonNumber: 0, episodes: { '1': { episodeNumber: 1 } } } },
+      anilistByEpisode: { '0': { '1': { anilistId: 21400, anilistEpisode: 1 } } },
+    });
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+    expect(uiP2['0']?.['1']?.simklId).toBe(36162);
+    expect(uiP2['0']?.['1']?.episode).toBe(2);
+    expect(uiP3['0']?.['1']?.simklId).toBe(36162);
+    expect(uiP3['0']?.['1']?.episode).toBe(3);
   });
 });

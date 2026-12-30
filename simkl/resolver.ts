@@ -158,6 +158,111 @@ export const titlesMatchLoosely = (queryTitle: string, candidates: Array<string 
   return false;
 };
 
+const ROMAN_TO_INT: Record<string, number> = {
+  i: 1,
+  ii: 2,
+  iii: 3,
+  iv: 4,
+  v: 5,
+  vi: 6,
+  vii: 7,
+  viii: 8,
+  ix: 9,
+  x: 10,
+};
+
+/**
+ * Extract an explicit part/chapter/movie number (1..maxParts) from a multi-part movie title.
+ * Examples:
+ * - "Kizumonogatari Part 2: Nekketsu" -> 2
+ * - "Kizumonogatari III: Reiketsu-hen" -> 3
+ * - "The Garden of Sinners Chapter 4: The Hollow Shrine" -> 4
+ */
+export const extractMoviePartNumber = (
+  title: string | undefined,
+  maxParts: number,
+): number | undefined => {
+  if (!title || !Number.isInteger(maxParts) || maxParts <= 1) return undefined;
+  const trimmed = title.trim();
+  if (!trimmed) return undefined;
+
+  const checkBound = (n: number): number | undefined =>
+    Number.isInteger(n) && n >= 1 && n <= maxParts ? n : undefined;
+
+  // 1. Explicit numeric label: Part 2, Pt. 3, Chapter 4, Movie 1, Film 2, Act 2, Vol. 3
+  const numLabel = trimmed.match(
+    /\b(?:part|pt\.?|chapter|ch\.?|movie|film|act|vol\.?)\s*(\d+)\b/i,
+  );
+  if (numLabel) {
+    const bound = checkBound(parseInt(numLabel[1]!, 10));
+    if (bound !== undefined) return bound;
+  }
+
+  // 2. Explicit Roman numeral label: Part II, Chapter IV, Movie III
+  const romanLabel = trimmed.match(
+    /\b(?:part|pt\.?|chapter|ch\.?|movie|film|act|vol\.?)\s*(i{1,3}|iv|vi{0,3}|ix|x)\b/i,
+  );
+  if (romanLabel) {
+    const val = ROMAN_TO_INT[romanLabel[1]!.toLowerCase()];
+    if (val !== undefined) {
+      const bound = checkBound(val);
+      if (bound !== undefined) return bound;
+    }
+  }
+
+  // 3. Standalone Roman numeral after a prefix word (avoids pronoun "I" at start of title)
+  const standaloneRoman = trimmed.match(
+    /\S[\s:\-–—]+(i{1,3}|iv|vi{0,3}|ix|x)(?=$|[\s:\-–—])/i,
+  );
+  if (standaloneRoman) {
+    const val = ROMAN_TO_INT[standaloneRoman[1]!.toLowerCase()];
+    if (val !== undefined) {
+      const bound = checkBound(val);
+      if (bound !== undefined) return bound;
+    }
+  }
+
+  return undefined;
+};
+
+/**
+ * Match a multi-part movie title against Simkl's /anime/episodes/{id} episode titles.
+ * Returns the simklEpisode number only when exactly one episode matches unambiguously.
+ */
+export const matchMovieEpisodeByTitle = (
+  movieTitle: string | undefined,
+  episodes: SimklCachedEpisodeRow[],
+): number | undefined => {
+  if (!movieTitle) return undefined;
+  const normMovie = normalizeSimklTitle(movieTitle);
+  if (!normMovie) return undefined;
+
+  const regularEps = episodes.filter(
+    (e) => e.episodeType === 'episode' && e.simklSeason === 1 && e.title,
+  );
+  if (regularEps.length === 0) return undefined;
+
+  const matched: number[] = [];
+  for (const ep of regularEps) {
+    const rawEpTitle = ep.title!;
+    const stripped = rawEpTitle
+      .replace(/\b(?:arc|movie|film|part)\b/gi, '')
+      .trim();
+    const candidates = [rawEpTitle, stripped].map(normalizeSimklTitle).filter((c) => c.length >= 5);
+    const isHit = candidates.some(
+      (cand) =>
+        normMovie === cand ||
+        normMovie.includes(cand) ||
+        (normMovie.length >= 6 && cand.includes(normMovie)),
+    );
+    if (isHit) {
+      matched.push(ep.simklEpisode);
+    }
+  }
+
+  return matched.length === 1 ? matched[0] : undefined;
+};
+
 const parseIntOrUndefined = (val: unknown): number | undefined => {
   if (val === undefined || val === null || val === '') return undefined;
   const n = typeof val === 'number' ? val : parseInt(String(val), 10);
@@ -560,9 +665,11 @@ export class SimklResolver {
     if (!entry) return null;
 
     const wantEpisodes =
-      options?.fetchEpisodes !== false &&
-      entry.mediaType === 'anime' &&
-      entry.animeType !== 'movie';
+      options?.fetchEpisodes === true
+        ? entry.mediaType === 'anime'
+        : options?.fetchEpisodes !== false &&
+          entry.mediaType === 'anime' &&
+          entry.animeType !== 'movie';
 
     if (wantEpisodes) {
       const needEpisodes =
@@ -1102,8 +1209,33 @@ export class SimklResolver {
     tmdbId?: string;
     tvdbId?: string;
     imdbId?: string;
+    title?: string;
   }): SimklMovieMatch | null {
     const cache = this.getCache();
+
+    const pickMovieEntry = (entries: SimklCachedEntry[]): SimklCachedEntry | undefined => {
+      const movies = entries.filter((e) => e.mediaType === 'movie' || e.animeType === 'movie');
+      if (movies.length <= 1 || !query.title) return movies[0];
+      return (
+        movies.find((e) =>
+          titlesMatchLoosely(query.title!, [e.title, e.enTitle, ...(e.altTitles ?? [])]),
+        ) ?? movies[0]
+      );
+    };
+
+    const resolveCachedPart = (entry: SimklCachedEntry): number | undefined => {
+      if (entry.mediaType !== 'anime' || (entry.totalEpisodes ?? 1) <= 1) {
+        return undefined;
+      }
+      if (query.title) {
+        const episodes = cache.getEpisodesForEntry(entry.simklId);
+        const byTitle = matchMovieEpisodeByTitle(query.title, episodes);
+        if (byTitle !== undefined) return byTitle;
+        const byPart = extractMoviePartNumber(query.title, entry.totalEpisodes!);
+        if (byPart !== undefined) return byPart;
+      }
+      return undefined;
+    };
 
     if (query.anilistId !== undefined) {
       const entry = cache.getEntryByAnilistId(query.anilistId);
@@ -1111,6 +1243,7 @@ export class SimklResolver {
         return {
           simklId: entry.simklId,
           mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
+          simklEpisode: resolveCachedPart(entry),
           totalEpisodes: entry.totalEpisodes,
           slug: entry.slug,
           title: entry.title,
@@ -1118,17 +1251,32 @@ export class SimklResolver {
           source: 'cache-anilist',
         };
       }
+
+      // Check simkl_ext_anilist_map (covers multi-part movies like Kizumonogatari / Kara no Kyoukai
+      // and anime movies where GET /anime/{id} omits top-level ids.anilist)
+      const extHit = cache.findExtAnilistEpisode(query.anilistId, 1);
+      if (extHit) {
+        const extEntry = cache.getEntry(extHit.simklId);
+        return {
+          simklId: extHit.simklId,
+          mediaType: extEntry?.mediaType === 'movie' ? 'movie' : 'anime',
+          simklEpisode: extHit.simklEpisode,
+          totalEpisodes: extEntry?.totalEpisodes,
+          slug: extHit.slug,
+          title: extHit.title,
+          animeType: extHit.animeType,
+          source: 'cache-anilist',
+        };
+      }
     }
 
     if (query.tmdbId) {
-      const entries = cache.getEntriesByTmdbId(query.tmdbId.trim());
-      const movieEntry = entries.find(
-        (e) => e.mediaType === 'movie' || e.animeType === 'movie',
-      );
+      const movieEntry = pickMovieEntry(cache.getEntriesByTmdbId(query.tmdbId.trim()));
       if (movieEntry) {
         return {
           simklId: movieEntry.simklId,
           mediaType: movieEntry.mediaType === 'movie' ? 'movie' : 'anime',
+          simklEpisode: resolveCachedPart(movieEntry),
           totalEpisodes: movieEntry.totalEpisodes,
           slug: movieEntry.slug,
           title: movieEntry.title,
@@ -1139,14 +1287,12 @@ export class SimklResolver {
     }
 
     if (query.tvdbId && isNumericId(query.tvdbId)) {
-      const entries = cache.getEntriesByTvdbId(query.tvdbId.trim());
-      const movieEntry = entries.find(
-        (e) => e.mediaType === 'movie' || e.animeType === 'movie',
-      );
+      const movieEntry = pickMovieEntry(cache.getEntriesByTvdbId(query.tvdbId.trim()));
       if (movieEntry) {
         return {
           simklId: movieEntry.simklId,
           mediaType: movieEntry.mediaType === 'movie' ? 'movie' : 'anime',
+          simklEpisode: resolveCachedPart(movieEntry),
           totalEpisodes: movieEntry.totalEpisodes,
           slug: movieEntry.slug,
           title: movieEntry.title,
@@ -1162,6 +1308,7 @@ export class SimklResolver {
         return {
           simklId: entry.simklId,
           mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
+          simklEpisode: resolveCachedPart(entry),
           totalEpisodes: entry.totalEpisodes,
           slug: entry.slug,
           title: entry.title,
@@ -1172,6 +1319,83 @@ export class SimklResolver {
     }
 
     return null;
+  }
+
+  private async finalizeMovieMatch(
+    entry: SimklCachedEntry,
+    query: SimklMovieLookupQuery,
+    source: SimklMovieMatch['source'],
+    lookupKey: string,
+  ): Promise<SimklMovieMatch> {
+    const cache = this.getCache();
+    cache.setLookup(lookupKey, entry.simklId);
+
+    const isMultiPartAnimeMovie =
+      entry.mediaType === 'anime' && (entry.totalEpisodes ?? 1) > 1;
+    let simklEpisode: number | undefined;
+
+    if (isMultiPartAnimeMovie) {
+      // 1. Check ext_ids.mal exact ID match (covers pre-2016 multi-part movies like Kara no Kyoukai)
+      if (query.anilistId !== undefined) {
+        const extRows = matchExtAnilistInEntry(entry, query.anilistId, 1);
+        if (extRows.length > 0) {
+          cache.upsertExtAnilistRows(extRows);
+        }
+        const existingExt = cache.findExtAnilistEpisode(query.anilistId, 1);
+        if (existingExt && existingExt.simklId === entry.simklId) {
+          simklEpisode = existingExt.simklEpisode;
+        }
+      }
+
+      // 2. Hydrate /anime/episodes/{id} for multi-part movie title matching (cached in SQLite)
+      if (simklEpisode === undefined && query.title) {
+        if (query.forceRefresh || !cache.hasEpisodesForEntry(entry.simklId)) {
+          await this.hydrateEntry(entry.simklId, 'anime', {
+            fallbackSlug: entry.slug,
+            forceRefresh: false,
+            fetchEpisodes: true,
+          });
+        }
+        const episodes = cache.getEpisodesForEntry(entry.simklId);
+        simklEpisode = matchMovieEpisodeByTitle(query.title, episodes);
+      }
+
+      // 3. Extract explicit Part / Chapter / Roman numeral from the movie title
+      if (simklEpisode === undefined && query.title && entry.totalEpisodes) {
+        simklEpisode = extractMoviePartNumber(query.title, entry.totalEpisodes);
+      }
+    }
+
+    // Persist anilistId -> (simklId, simklEpisode) in simkl_ext_anilist_map whenever
+    // top-level ids.anilist is missing or this is a multi-part movie so future cache reads are 1:1.
+    if (
+      query.anilistId !== undefined &&
+      (entry.anilistId !== query.anilistId || simklEpisode !== undefined)
+    ) {
+      const targetEp = simklEpisode ?? 1;
+      cache.upsertExtAnilistRows([
+        {
+          anilistId: query.anilistId,
+          simklId: entry.simklId,
+          simklSeason: 1,
+          simklEpStart: targetEp,
+          simklEpEnd: targetEp,
+          extEpStart: 1,
+          extEpEnd: 1,
+        },
+      ]);
+    }
+
+    return {
+      simklId: entry.simklId,
+      mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
+      ...(simklEpisode !== undefined ? { simklEpisode } : {}),
+      totalEpisodes: entry.totalEpisodes,
+      slug: entry.slug,
+      title: entry.title,
+      animeType: entry.animeType,
+      source,
+    };
   }
 
   public async resolveMovie(query: SimklMovieLookupQuery): Promise<SimklMovieMatch | null> {
@@ -1207,6 +1431,7 @@ export class SimklResolver {
         tmdbId: cleanTmdbId,
         tvdbId: numericTvdbId,
         imdbId: cleanImdbId,
+        title: query.title,
       });
       if (cached) return cached;
     }
@@ -1228,17 +1453,27 @@ export class SimklResolver {
             forceRefresh: query.forceRefresh,
             fetchEpisodes: false,
           });
-          if (entry && entry.anilistId === query.anilistId) {
-            cache.setLookup(lookupKey, entry.simklId);
-            return {
-              simklId: entry.simklId,
-              mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
-              totalEpisodes: entry.totalEpisodes,
-              slug: entry.slug,
-              title: entry.title,
-              animeType: entry.animeType,
-              source: 'redirect-anilist',
-            };
+          if (entry) {
+            const directAnilistMatch = entry.anilistId === query.anilistId;
+            const extMatch =
+              !directAnilistMatch &&
+              (cache.hasExtAnilistForSimkl(query.anilistId, entry.simklId) ||
+                matchExtAnilistInEntry(entry, query.anilistId, 1).length > 0);
+            const missingAnilistMatchesContext =
+              entry.anilistId === undefined &&
+              (!query.title ||
+                titlesMatchLoosely(query.title, [
+                  entry.title,
+                  entry.enTitle,
+                  ...(entry.altTitles ?? []),
+                ]) ||
+                Boolean(cleanTmdbId && entry.tmdbId === cleanTmdbId) ||
+                Boolean(numericTvdbId && entry.tvdbId === numericTvdbId) ||
+                Boolean(cleanImdbId && entry.imdbId === cleanImdbId));
+
+            if (directAnilistMatch || extMatch || missingAnilistMatchesContext) {
+              return await this.finalizeMovieMatch(entry, query, 'redirect-anilist', lookupKey);
+            }
           }
           cache.setLookup(lookupKey, null);
         } else {
@@ -1259,16 +1494,7 @@ export class SimklResolver {
             fetchEpisodes: false,
           });
           if (entry) {
-            cache.setLookup(lookupKey, entry.simklId);
-            return {
-              simklId: entry.simklId,
-              mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
-              totalEpisodes: entry.totalEpisodes,
-              slug: entry.slug,
-              title: entry.title,
-              animeType: entry.animeType,
-              source: 'redirect-tmdb',
-            };
+            return await this.finalizeMovieMatch(entry, query, 'redirect-tmdb', lookupKey);
           }
         }
         cache.setLookup(lookupKey, null);
@@ -1287,16 +1513,7 @@ export class SimklResolver {
             fetchEpisodes: false,
           });
           if (entry) {
-            cache.setLookup(lookupKey, entry.simklId);
-            return {
-              simklId: entry.simklId,
-              mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
-              totalEpisodes: entry.totalEpisodes,
-              slug: entry.slug,
-              title: entry.title,
-              animeType: entry.animeType,
-              source: 'redirect-tvdb',
-            };
+            return await this.finalizeMovieMatch(entry, query, 'redirect-tvdb', lookupKey);
           }
         }
         cache.setLookup(lookupKey, null);
@@ -1315,16 +1532,7 @@ export class SimklResolver {
             fetchEpisodes: false,
           });
           if (entry) {
-            cache.setLookup(lookupKey, entry.simklId);
-            return {
-              simklId: entry.simklId,
-              mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
-              totalEpisodes: entry.totalEpisodes,
-              slug: entry.slug,
-              title: entry.title,
-              animeType: entry.animeType,
-              source: 'redirect-imdb',
-            };
+            return await this.finalizeMovieMatch(entry, query, 'redirect-imdb', lookupKey);
           }
         }
         cache.setLookup(lookupKey, null);
@@ -1351,16 +1559,7 @@ export class SimklResolver {
             entry &&
             titlesMatchLoosely(cleanTitle, [entry.title, entry.enTitle, ...(entry.altTitles ?? [])])
           ) {
-            cache.setLookup(lookupKey, entry.simklId);
-            return {
-              simklId: entry.simklId,
-              mediaType: entry.mediaType === 'movie' ? 'movie' : 'anime',
-              totalEpisodes: entry.totalEpisodes,
-              slug: entry.slug,
-              title: entry.title,
-              animeType: entry.animeType,
-              source: 'redirect-title',
-            };
+            return await this.finalizeMovieMatch(entry, query, 'redirect-title', lookupKey);
           }
         }
         cache.setLookup(lookupKey, null);
@@ -1482,7 +1681,7 @@ export class SimklResolver {
               title: movieMatch.title,
               animeType: movieMatch.animeType ?? 'movie',
               season: 1,
-              episode: 1,
+              episode: movieMatch.simklEpisode ?? 1,
               matchSource,
             };
           }

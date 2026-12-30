@@ -107,7 +107,8 @@ export const OverridesStore = signalStore(
         store.catalogData(),
         store.overridesData(),
         store.officialData(),
-        store.includePrivate()
+        store.includePrivate(),
+        store.simklData()
       )
     );
 
@@ -116,7 +117,8 @@ export const OverridesStore = signalStore(
         store.catalogData(),
         store.savedOverridesData(),
         store.officialData(),
-        store.includePrivate()
+        store.includePrivate(),
+        store.simklData()
       )
     );
 
@@ -128,7 +130,8 @@ export const OverridesStore = signalStore(
         store.searchQuery(),
         store.currentFilter(),
         store.currentSort(),
-        store.includePrivate()
+        store.includePrivate(),
+        store.simklData()
       )
     );
 
@@ -438,6 +441,8 @@ export const OverridesStore = signalStore(
     ) => {
       const cachedSimkl =
         store.simklData()[tvdbId]?.[payload.seasonNum]?.[payload.epNum] ?? null;
+      const official =
+        store.officialData()[tvdbId]?.[payload.seasonNum]?.[payload.epNum] ?? null;
       const updatedOverrides = applyEpisodeUpdate(
         store.overridesData(),
         store.catalogData(),
@@ -446,7 +451,8 @@ export const OverridesStore = signalStore(
         payload.epNum,
         payload.field,
         payload.value,
-        cachedSimkl
+        cachedSimkl,
+        official
       );
       patchState(store, { overridesData: updatedOverrides });
       markDirty(tvdbId);

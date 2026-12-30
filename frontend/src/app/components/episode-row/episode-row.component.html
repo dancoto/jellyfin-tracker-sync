@@ -14,15 +14,18 @@
 <td>
   <div class="tracker-cell">
     <div class="tracker-top">
-      @if (official(); as off) {
+      @if (isAniListSkipped()) {
+        <span class="badge-none" matTooltip="AniList scrobbling skipped for this episode">🌸 Disabled</span>
+      } @else if (anilistBadge(); as badge) {
         <a
-          [href]="'https://anilist.co/anime/' + off.anilistId"
+          [href]="badge.href"
           target="_blank"
           rel="noopener noreferrer"
           class="badge-official"
-          matTooltip="Official AniBridge / AnimeList mapping"
+          [class.badge-anilist-override]="badge.isOverride"
+          [matTooltip]="badge.tooltip"
         >
-          🌸 {{ off.anilistId }} <span class="official-sub">Ep {{ off.anilistEpisode }}</span> ↗
+          🌸 {{ badge.anilistId }} <span class="official-sub">Ep {{ badge.episode }}</span> ↗
         </a>
       } @else {
         <span class="badge-none">Unmapped</span>

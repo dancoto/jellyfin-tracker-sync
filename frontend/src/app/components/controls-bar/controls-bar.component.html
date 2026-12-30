@@ -16,6 +16,7 @@
       <mat-label>Sort By</mat-label>
       <mat-select [value]="sort()" (selectionChange)="setSort($event.value)" aria-label="Sort anime shows">
         <mat-option value="missing-desc">🌸 Most Missing AniList</mat-option>
+        <mat-option value="missing-simkl-desc">📺 Most Missing Simkl</mat-option>
         <mat-option value="overridden-desc">⚡ Most Custom Overrides</mat-option>
         <mat-option value="missing-asc">Least Missing AniList</mat-option>
         <mat-option value="title-asc">Title (A → Z)</mat-option>
@@ -103,13 +104,13 @@
         mat-stroked-button
         class="filter-tab-btn"
         role="tab"
-        [class.active]="f === 'missing-tmdb'"
-        [attr.aria-selected]="f === 'missing-tmdb'"
-        (click)="setFilter('missing-tmdb')"
+        [class.active]="f === 'missing-simkl'"
+        [attr.aria-selected]="f === 'missing-simkl'"
+        (click)="setFilter('missing-simkl')"
       >
-        Missing TMDB
+        📺 Missing Simkl
         @if (counts) {
-          <span class="tab-badge">{{ counts.missingTmdb }}</span>
+          <span class="tab-badge">{{ counts.missingSimkl }}</span>
         }
       </button>
     </div>

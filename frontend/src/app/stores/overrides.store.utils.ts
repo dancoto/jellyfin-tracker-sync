@@ -7,6 +7,7 @@ import {
   OverridesSummary,
   RawEpisodeOverride,
   RawTvdbOverrides,
+  SimklMappingsMap,
 } from '../models/types';
 
 /**
@@ -184,11 +185,38 @@ export function countSkippedInShow(
 }
 
 /**
- * Check whether a catalog show/movie has a TMDB ID (either via show.tmdbId or a tmdb- fallback key).
+ * Check whether a single episode is missing a Simkl mapping (neither cached, overridden, nor skipped).
  */
-export function hasShowTmdbId(tvdbId: string, show: CatalogShow): boolean {
-  if (show.tmdbId && show.tmdbId.trim().length > 0) return true;
-  return tvdbId.trim().startsWith('tmdb-');
+export function isEpisodeMissingSimkl(
+  override?: RawEpisodeOverride,
+  cachedSimkl?: CachedSimklEpisodeInfo | null
+): boolean {
+  if (override?.skipSimkl || override?.skip) return false;
+  if (typeof override?.simklId === 'number') return false;
+  return !cachedSimkl;
+}
+
+/**
+ * Count on-disk episodes missing a Simkl mapping in a show.
+ * Private anime libraries are excluded from Simkl and always return 0.
+ */
+export function countMissingSimklInShow(
+  overridesData: RawTvdbOverrides,
+  simklData: SimklMappingsMap,
+  tvdbId: string,
+  show: CatalogShow
+): number {
+  if (show.isPrivate) return 0;
+  let count = 0;
+  for (const [seasonNum, season] of Object.entries(show.seasons || {})) {
+    for (const [epNum, ep] of Object.entries(season.episodes || {})) {
+      if (!isEpisodeOnDisk(ep, show)) continue;
+      const ovr = getOverrideEp(overridesData, tvdbId, seasonNum, epNum);
+      const cached = simklData[tvdbId]?.[seasonNum]?.[epNum] ?? null;
+      if (isEpisodeMissingSimkl(ovr, cached)) count++;
+    }
+  }
+  return count;
 }
 
 /**
@@ -198,7 +226,8 @@ export function calculateStatsSummary(
   catalog: Record<string, CatalogShow>,
   overrides: RawTvdbOverrides,
   official: OfficialMappingsMap,
-  includePrivate: boolean = false
+  includePrivate: boolean = false,
+  simklData: SimklMappingsMap = {}
 ): OverridesSummary {
   let totalShows = 0;
   let totalEpisodes = 0;
@@ -206,15 +235,14 @@ export function calculateStatsSummary(
   let showsWithOverrides = 0;
   let skippedEpisodes = 0;
   let mappedEpisodes = 0;
-  let missingTmdbShows = 0;
+  let missingSimklShows = 0;
+  let missingSimklEpisodes = 0;
 
   for (const [tvdbId, show] of Object.entries(catalog)) {
     if (!includePrivate && show.isPrivate) continue;
     totalShows++;
-    if (!hasShowTmdbId(tvdbId, show)) {
-      missingTmdbShows++;
-    }
     let showHasOverride = false;
+    let showMissingSimkl = 0;
 
     for (const [sKey, season] of Object.entries(show.seasons || {})) {
       for (const [eKey, ep] of Object.entries(season.episodes || {})) {
@@ -230,6 +258,14 @@ export function calculateStatsSummary(
           mappedEpisodes++;
         }
 
+        if (!show.isPrivate && onDisk) {
+          const ovr = getOverrideEp(overrides, tvdbId, sKey, eKey);
+          const cached = simklData[tvdbId]?.[sKey]?.[eKey] ?? null;
+          if (isEpisodeMissingSimkl(ovr, cached)) {
+            showMissingSimkl++;
+          }
+        }
+
         if (isEpOverridden(overrides, official, tvdbId, sKey, eKey)) {
           showHasOverride = true;
         }
@@ -237,6 +273,10 @@ export function calculateStatsSummary(
     }
 
     if (showHasOverride) showsWithOverrides++;
+    if (showMissingSimkl > 0) {
+      missingSimklShows++;
+      missingSimklEpisodes += showMissingSimkl;
+    }
   }
 
   return {
@@ -246,7 +286,8 @@ export function calculateStatsSummary(
     showsWithOverrides,
     unmappedEpisodes,
     skippedEpisodes,
-    missingTmdbShows,
+    missingSimklShows,
+    missingSimklEpisodes,
   };
 }
 
@@ -257,55 +298,63 @@ export function calculateFilterCounts(
   catalog: Record<string, CatalogShow>,
   overrides: RawTvdbOverrides,
   official: OfficialMappingsMap,
-  includePrivate: boolean = false
+  includePrivate: boolean = false,
+  simklData: SimklMappingsMap = {}
 ): {
   all: number;
   unmapped: number;
   overrides: number;
   skipped: number;
   complete: number;
-  missingTmdb: number;
+  missingSimkl: number;
 } {
   let all = 0;
   let unmapped = 0;
   let overridesCount = 0;
   let skipped = 0;
   let complete = 0;
-  let missingTmdb = 0;
+  let missingSimkl = 0;
 
   for (const [id, show] of Object.entries(catalog)) {
     if (!includePrivate && show.isPrivate) continue;
     all++;
-    if (!hasShowTmdbId(id, show)) {
-      missingTmdb++;
-    }
     let hasMissing = false;
     let hasOverridden = false;
     let hasSkipped = false;
+    let hasMissingSimkl = false;
 
     for (const [seasonNum, season] of Object.entries(show.seasons || {})) {
       for (const [epNum, ep] of Object.entries(season.episodes || {})) {
+        const onDisk = isEpisodeOnDisk(ep, show);
         if (!hasSkipped && isEpSkipped(overrides, id, seasonNum, epNum)) {
           hasSkipped = true;
         }
-        if (!hasMissing && isEpisodeOnDisk(ep, show) && isEpMissingAniList(overrides, official, id, seasonNum, epNum)) {
+        if (!hasMissing && onDisk && isEpMissingAniList(overrides, official, id, seasonNum, epNum)) {
           hasMissing = true;
         }
         if (!hasOverridden && isEpOverridden(overrides, official, id, seasonNum, epNum)) {
           hasOverridden = true;
         }
-        if (hasMissing && hasOverridden && hasSkipped) break;
+        if (!hasMissingSimkl && !show.isPrivate && onDisk) {
+          const ovr = getOverrideEp(overrides, id, seasonNum, epNum);
+          const cached = simklData[id]?.[seasonNum]?.[epNum] ?? null;
+          if (isEpisodeMissingSimkl(ovr, cached)) {
+            hasMissingSimkl = true;
+          }
+        }
+        if (hasMissing && hasOverridden && hasSkipped && (show.isPrivate || hasMissingSimkl)) break;
       }
-      if (hasMissing && hasOverridden && hasSkipped) break;
+      if (hasMissing && hasOverridden && hasSkipped && (show.isPrivate || hasMissingSimkl)) break;
     }
 
     if (hasMissing) unmapped++;
     else complete++;
     if (hasOverridden) overridesCount++;
     if (hasSkipped) skipped++;
+    if (hasMissingSimkl) missingSimkl++;
   }
 
-  return { all, unmapped, overrides: overridesCount, skipped, complete, missingTmdb };
+  return { all, unmapped, overrides: overridesCount, skipped, complete, missingSimkl };
 }
 
 /**
@@ -318,7 +367,8 @@ export function filterAndSortShows(
   searchQuery: string,
   filter: string,
   sort: string,
-  includePrivate: boolean = false
+  includePrivate: boolean = false,
+  simklData: SimklMappingsMap = {}
 ): [string, CatalogShow][] {
   const entries = Object.entries(catalog);
   const q = searchQuery.trim().toLowerCase();
@@ -329,6 +379,16 @@ export function filterAndSortShows(
     if (count === undefined) {
       count = countMissingInShow(overrides, official, id, show);
       missingCountCache.set(id, count);
+    }
+    return count;
+  };
+
+  const missingSimklCountCache = new Map<string, number>();
+  const getMissingSimklCount = (id: string, show: CatalogShow) => {
+    let count = missingSimklCountCache.get(id);
+    if (count === undefined) {
+      count = countMissingSimklInShow(overrides, simklData, id, show);
+      missingSimklCountCache.set(id, count);
     }
     return count;
   };
@@ -365,8 +425,8 @@ export function filterAndSortShows(
     if (filter === 'mapped' || filter === 'complete') {
       return getMissingCount(tvdbId, show) === 0;
     }
-    if (filter === 'missing-tmdb') {
-      return !hasShowTmdbId(tvdbId, show);
+    if (filter === 'missing-simkl') {
+      return getMissingSimklCount(tvdbId, show) > 0;
     }
     return true;
   });
@@ -376,6 +436,14 @@ export function filterAndSortShows(
       const countA = getMissingCount(idA, showA);
       const countB = getMissingCount(idB, showB);
       const diff = sort === 'missing-desc' ? countB - countA : countA - countB;
+      if (diff !== 0) return diff;
+      return (showA.title || '').localeCompare(showB.title || '');
+    });
+  } else if (sort === 'missing-simkl-desc') {
+    filtered.sort(([idA, showA], [idB, showB]) => {
+      const countA = getMissingSimklCount(idA, showA);
+      const countB = getMissingSimklCount(idB, showB);
+      const diff = countB - countA;
       if (diff !== 0) return diff;
       return (showA.title || '').localeCompare(showB.title || '');
     });
@@ -469,7 +537,8 @@ export function applyEpisodeUpdate(
   epNum: string,
   field: 'anilistId' | 'anilistEpisode' | 'simklId' | 'simklEpisode',
   value: string,
-  cachedSimkl?: CachedSimklEpisodeInfo | null
+  cachedSimkl?: CachedSimklEpisodeInfo | null,
+  official?: OfficialEpisodeInfo | null
 ): RawTvdbOverrides {
   const { overrides, ep } = ensureEpisodeInOverrides(
     overridesData,
@@ -483,20 +552,34 @@ export function applyEpisodeUpdate(
     const trimmed = value.trim();
     if (trimmed === '') {
       delete ep.anilistId;
+      delete ep.anilistEpisode;
       if (!hasAnyEpisodeOverrideField(ep)) {
         delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
       }
     } else if (trimmed.toLowerCase() === 'null') {
       ep.anilistId = null;
+      delete ep.anilistEpisode;
       delete ep.skipAniList;
     } else {
       const parsed = parseInt(trimmed, 10);
       ep.anilistId = Number.isInteger(parsed) ? parsed : null;
       delete ep.skipAniList;
+      if (typeof ep.anilistId === 'number' && ep.anilistEpisode === undefined) {
+        const defaultEp = official?.anilistEpisode ?? parseInt(epNum, 10);
+        if (Number.isInteger(defaultEp)) {
+          ep.anilistEpisode = defaultEp;
+        }
+      }
     }
   } else if (field === 'anilistEpisode') {
     const parsed = parseInt(value, 10);
     ep.anilistEpisode = Number.isInteger(parsed) ? parsed : null;
+    // Auto-populate anilistId from official mapping when editing only the episode number
+    // so sparse override pruning on save never drops the episode override.
+    if (typeof ep.anilistEpisode === 'number' && ep.anilistId === undefined && official) {
+      ep.anilistId = official.anilistId;
+      delete ep.skipAniList;
+    }
   } else if (field === 'simklId') {
     const trimmed = value.trim();
     if (trimmed === '') {
@@ -897,6 +980,7 @@ export function toggleCardId(openCards: string[], tvdbId: string): string[] {
  */
 export function resolveFilterSort(currentFilter: string, currentSort: string): string {
   if (currentFilter === 'unmapped') return 'missing-desc';
+  if (currentFilter === 'missing-simkl') return 'missing-simkl-desc';
   if (currentFilter === 'overrides') return 'overridden-desc';
   return currentSort;
 }

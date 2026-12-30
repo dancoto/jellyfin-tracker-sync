@@ -143,7 +143,8 @@ export interface OverridesSummary {
   showsWithOverrides: number;
   unmappedEpisodes: number;
   skippedEpisodes: number;
-  missingTmdbShows: number;
+  missingSimklShows: number;
+  missingSimklEpisodes: number;
 }
 
 export interface OfficialEpisodeInfo {

@@ -102,23 +102,23 @@
     appearance="outlined"
     role="button"
     tabindex="0"
-    [class.active]="sel === 'missing-tmdb'"
-    [attr.aria-pressed]="sel === 'missing-tmdb'"
-    aria-label="Filter by shows missing a TMDB ID"
-    (click)="selectFilter.emit('missing-tmdb')"
-    (keydown.enter)="selectFilter.emit('missing-tmdb')"
-    (keydown.space)="$event.preventDefault(); selectFilter.emit('missing-tmdb')"
+    [class.active]="sel === 'missing-simkl'"
+    [attr.aria-pressed]="sel === 'missing-simkl'"
+    aria-label="Filter by shows missing Simkl mappings"
+    (click)="selectFilter.emit('missing-simkl')"
+    (keydown.enter)="selectFilter.emit('missing-simkl')"
+    (keydown.space)="$event.preventDefault(); selectFilter.emit('missing-simkl')"
   >
     <mat-card-content class="stat-content">
-      <div class="stat-label">Missing TMDB</div>
+      <div class="stat-label">Missing Simkl</div>
       <div
         class="stat-val"
-        [class.stat-val-warn]="(s?.missingTmdbShows ?? 0) > 0"
-        [class.stat-val-success]="(s?.missingTmdbShows ?? 0) === 0"
+        [class.stat-val-warn]="(s?.missingSimklShows ?? 0) > 0"
+        [class.stat-val-success]="(s?.missingSimklShows ?? 0) === 0"
       >
-        {{ s?.missingTmdbShows ?? '...' }}
+        {{ s?.missingSimklShows ?? '...' }}
       </div>
-      <div class="stat-sub">Shows without TMDB ID</div>
+      <div class="stat-sub">{{ s?.missingSimklEpisodes ?? 0 }} episodes unmapped</div>
     </mat-card-content>
   </mat-card>
 </div>
