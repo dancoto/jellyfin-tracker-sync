@@ -469,7 +469,8 @@ export function applyEpisodeUpdate(
   epNum: string,
   field: 'anilistId' | 'anilistEpisode' | 'simklId' | 'simklEpisode',
   value: string,
-  cachedSimkl?: CachedSimklEpisodeInfo | null
+  cachedSimkl?: CachedSimklEpisodeInfo | null,
+  official?: OfficialEpisodeInfo | null
 ): RawTvdbOverrides {
   const { overrides, ep } = ensureEpisodeInOverrides(
     overridesData,
@@ -483,20 +484,34 @@ export function applyEpisodeUpdate(
     const trimmed = value.trim();
     if (trimmed === '') {
       delete ep.anilistId;
+      delete ep.anilistEpisode;
       if (!hasAnyEpisodeOverrideField(ep)) {
         delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
       }
     } else if (trimmed.toLowerCase() === 'null') {
       ep.anilistId = null;
+      delete ep.anilistEpisode;
       delete ep.skipAniList;
     } else {
       const parsed = parseInt(trimmed, 10);
       ep.anilistId = Number.isInteger(parsed) ? parsed : null;
       delete ep.skipAniList;
+      if (typeof ep.anilistId === 'number' && ep.anilistEpisode === undefined) {
+        const defaultEp = official?.anilistEpisode ?? parseInt(epNum, 10);
+        if (Number.isInteger(defaultEp)) {
+          ep.anilistEpisode = defaultEp;
+        }
+      }
     }
   } else if (field === 'anilistEpisode') {
     const parsed = parseInt(value, 10);
     ep.anilistEpisode = Number.isInteger(parsed) ? parsed : null;
+    // Auto-populate anilistId from official mapping when editing only the episode number
+    // so sparse override pruning on save never drops the episode override.
+    if (typeof ep.anilistEpisode === 'number' && ep.anilistId === undefined && official) {
+      ep.anilistId = official.anilistId;
+      delete ep.skipAniList;
+    }
   } else if (field === 'simklId') {
     const trimmed = value.trim();
     if (trimmed === '') {

@@ -436,6 +436,27 @@ describe('OverridesStore Utils', () => {
       expect(epOnly['12345'].seasons?.['1']?.episodes?.['1']?.simklId).toBe(45018);
       expect(epOnly['12345'].seasons?.['1']?.episodes?.['1']?.simklSeason).toBe(0);
       expect(epOnly['12345'].seasons?.['1']?.episodes?.['1']?.simklEpisode).toBe(7);
+
+      // Editing anilistEpisode alone auto-populates anilistId from official mapping so Save never prunes it
+      const anilistEpOnly = applyEpisodeUpdate(
+        sampleOverrides,
+        sampleCatalog,
+        '12345',
+        '1',
+        '1',
+        'anilistEpisode',
+        '9',
+        null,
+        { anilistId: 99901, anilistEpisode: 1 }
+      );
+      expect(anilistEpOnly['12345'].seasons?.['1']?.episodes?.['1']?.anilistId).toBe(99901);
+      expect(anilistEpOnly['12345'].seasons?.['1']?.episodes?.['1']?.anilistEpisode).toBe(9);
+      expect(
+        isEpisodeOverridden(anilistEpOnly['12345'].seasons?.['1']?.episodes?.['1'], {
+          anilistId: 99901,
+          anilistEpisode: 1,
+        })
+      ).toBe(true);
     });
 
     it('toggleSkipSimklEpisodeOverride toggles skipSimkl without wiping AniList override', () => {

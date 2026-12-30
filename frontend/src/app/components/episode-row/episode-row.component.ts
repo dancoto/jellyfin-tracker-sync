@@ -142,6 +142,44 @@ export class EpisodeRowComponent {
     return off ? off.anilistEpisode : this.epNum();
   });
 
+  anilistBadge = computed(() => {
+    const ovr = this.override();
+    const off = this.official();
+    if (ovr && typeof ovr.anilistId === 'number') {
+      const ep =
+        ovr.anilistEpisode !== undefined && ovr.anilistEpisode !== null
+          ? ovr.anilistEpisode
+          : (off ? off.anilistEpisode : this.epNum());
+      const matchesOfficial =
+        Boolean(off) && off!.anilistId === ovr.anilistId && off!.anilistEpisode === ep;
+      const tooltip = matchesOfficial
+        ? 'Matches official AniBridge / AnimeList mapping'
+        : off
+          ? `Manual AniList override (Official: ${off.anilistId} Ep ${off.anilistEpisode})`
+          : `Manual AniList override (${ovr.anilistId} Ep ${ep})`;
+      return {
+        anilistId: ovr.anilistId,
+        episode: ep,
+        href: `https://anilist.co/anime/${ovr.anilistId}`,
+        isOverride: !matchesOfficial,
+        tooltip,
+      };
+    }
+    if (ovr && ovr.anilistId === null) {
+      return null;
+    }
+    if (off) {
+      return {
+        anilistId: off.anilistId,
+        episode: off.anilistEpisode,
+        href: `https://anilist.co/anime/${off.anilistId}`,
+        isOverride: false,
+        tooltip: 'Official AniBridge / AnimeList mapping',
+      };
+    }
+    return null;
+  });
+
   simklLink = computed(() => {
     const ovr = this.override();
     const cached = this.simkl();
