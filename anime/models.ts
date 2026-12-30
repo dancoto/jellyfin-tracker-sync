@@ -26,6 +26,12 @@ export interface AnimeSeasonSegment {
   kind: EpisodeKind;
 }
 
+export interface SimklOverrideTarget {
+  simklId: number;
+  season: number;
+  episode: number;
+}
+
 export interface AnimeEpisodeResult {
   episodeNumber: number;
   isSpecial: boolean;
@@ -35,8 +41,10 @@ export interface AnimeEpisodeResult {
     mediaId: number;
     episodeNumber: number;
   };
+  simkl?: SimklOverrideTarget;
   isSkipped?: boolean;
   skipAniList?: boolean;
+  skipSimkl?: boolean;
 }
 
 export interface AnimeMovieResult {
@@ -46,8 +54,10 @@ export interface AnimeMovieResult {
     mediaId: number;
     episodeNumber: number;
   };
+  simkl?: SimklOverrideTarget;
   isSkipped?: boolean;
   skipAniList?: boolean;
+  skipSimkl?: boolean;
 }
 
 export interface SeriesLookupQuery {

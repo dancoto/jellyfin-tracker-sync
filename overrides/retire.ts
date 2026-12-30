@@ -101,8 +101,14 @@ export const retireRedundantOverrides = (options: RetireOptions = {}): RetireSum
           delete epRecord.skipAnidb;
           strippedAnidbCount++;
 
-          // If the episode only had AniDB fields and no AniList/skip override, remove it
-          if (ep.anilistId === undefined && !ep.skipAniList && !ep.skip) {
+          // If the episode only had AniDB fields and no AniList/Simkl/skip override, remove it
+          if (
+            ep.anilistId === undefined &&
+            !ep.skipAniList &&
+            ep.simklId === undefined &&
+            !ep.skipSimkl &&
+            !ep.skip
+          ) {
             delete episodes[eKey];
             continue;
           }
@@ -156,8 +162,14 @@ export const retireRedundantOverrides = (options: RetireOptions = {}): RetireSum
           off.anilist.mediaId === numericAnilistId &&
           off.anilist.episodeNumber === expectedEpNum
         ) {
-          // Identical match -> Safe to retire!
-          delete episodes[eKey];
+          // Identical match -> Safe to retire AniList override!
+          // If the episode also carries a manual Simkl override, preserve the Simkl fields.
+          if (ep.simklId !== undefined || ep.skipSimkl) {
+            delete ep.anilistId;
+            delete ep.anilistEpisode;
+          } else {
+            delete episodes[eKey];
+          }
           summary.retiredCount++;
           affectedShowSet.add(tvdbId);
           affectedTitles.add(title);
@@ -177,7 +189,9 @@ export const retireRedundantOverrides = (options: RetireOptions = {}): RetireSum
       if (
         Object.keys(episodes).length === 0 &&
         season.anilistId === undefined &&
-        (season as RawSeasonOverride).anilistEpisodeOffset === undefined
+        (season as RawSeasonOverride).anilistEpisodeOffset === undefined &&
+        (season as RawSeasonOverride).simklId === undefined &&
+        (season as RawSeasonOverride).simklEpisodeOffset === undefined
       ) {
         delete seasons[sKey];
       }

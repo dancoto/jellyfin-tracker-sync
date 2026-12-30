@@ -76,8 +76,12 @@ export interface RawEpisodeOverride {
   name?: string;
   skip?: boolean;
   skipAniList?: boolean;
+  skipSimkl?: boolean;
   anilistId?: string | number | null;
   anilistEpisode?: number | null;
+  simklId?: string | number | null;
+  simklSeason?: number | null;
+  simklEpisode?: number | null;
   isSpecial?: boolean;
 }
 
@@ -85,6 +89,8 @@ export interface RawSeasonOverride {
   name?: string;
   anilistId?: string | number | null;
   anilistEpisodeOffset?: number;
+  simklId?: string | number | null;
+  simklEpisodeOffset?: number;
   episodes?: Record<string, RawEpisodeOverride>;
 }
 
@@ -150,11 +156,40 @@ export type OfficialMappingsMap = Record<
   Record<string, Record<string, OfficialEpisodeInfo | null>>
 >;
 
+export interface CachedSimklEpisodeInfo {
+  simklId: number;
+  slug?: string;
+  title?: string;
+  animeType?: string;
+  season: number;
+  episode: number;
+  matchSource: 'anilist' | 'tvdb' | 'tmdb';
+}
+
+export type SimklShowMappingsMap = Record<string, Record<string, CachedSimklEpisodeInfo | null>>;
+export type SimklMappingsMap = Record<string, SimklShowMappingsMap>;
+
+export interface FetchSimklSeriesSummary {
+  resolvedEntries: number;
+  mappedEpisodes: number;
+  mappedSpecials: number;
+  redirectCallsUsed: number;
+  rootSimklId?: number;
+}
+
+export interface FetchSimklSeriesApiResponse {
+  success: boolean;
+  tvdbId: string;
+  summary: FetchSimklSeriesSummary;
+  simkl: SimklShowMappingsMap;
+}
+
 export interface OverridesApiResponse {
   filePath?: string;
   catalog: Record<string, CatalogShow>;
   overrides: RawTvdbOverrides;
   official?: OfficialMappingsMap;
+  simkl?: SimklMappingsMap;
   lastUpdated?: string;
   summary?: OverridesSummary;
   mediaServer?: MediaServerInfo;
@@ -174,6 +209,7 @@ export interface SeriesSyncApiResponse {
   success: boolean;
   summary: SeriesSyncResult;
   official?: Record<string, Record<string, OfficialEpisodeInfo | null>>;
+  simkl?: SimklShowMappingsMap;
 }
 
 export interface CatalogSyncResult {

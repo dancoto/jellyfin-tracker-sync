@@ -1,4 +1,5 @@
 import {
+  CachedSimklEpisodeInfo,
   CatalogEpisode,
   CatalogShow,
   OfficialEpisodeInfo,
@@ -66,12 +67,16 @@ export function isEpisodeMissingAniList(
 }
 
 /**
- * Check whether an episode has a custom override that diverges from official mapping.
+ * Check whether an episode has a custom override that diverges from official mapping
+ * (or carries a manual Simkl override / skipSimkl flag).
  */
 export function isEpisodeOverridden(
   override?: RawEpisodeOverride,
   official?: OfficialEpisodeInfo | null
 ): boolean {
+  if (typeof override?.simklId === 'number' || Boolean(override?.skipSimkl)) {
+    return true;
+  }
   if (isEpisodeSkipped(override)) return false;
   if (typeof override?.anilistId === 'number') {
     return !official || official.anilistId !== override.anilistId || official.anilistEpisode !== override.anilistEpisode;
@@ -443,6 +448,16 @@ export function ensureEpisodeInOverrides(
   return { overrides, ep: overrides[tvdbId].seasons![seasonNum].episodes![epNum] };
 }
 
+const hasAnyEpisodeOverrideField = (ep: RawEpisodeOverride): boolean =>
+  ep.anilistId !== undefined ||
+  ep.anilistEpisode !== undefined ||
+  Boolean(ep.skipAniList) ||
+  ep.simklId !== undefined ||
+  ep.simklEpisode !== undefined ||
+  ep.simklSeason !== undefined ||
+  Boolean(ep.skipSimkl) ||
+  Boolean(ep.skip);
+
 /**
  * Pure function to apply a field update to an episode override.
  */
@@ -452,8 +467,9 @@ export function applyEpisodeUpdate(
   tvdbId: string,
   seasonNum: string,
   epNum: string,
-  field: 'anilistId' | 'anilistEpisode',
-  value: string
+  field: 'anilistId' | 'anilistEpisode' | 'simklId' | 'simklEpisode',
+  value: string,
+  cachedSimkl?: CachedSimklEpisodeInfo | null
 ): RawTvdbOverrides {
   const { overrides, ep } = ensureEpisodeInOverrides(
     overridesData,
@@ -467,7 +483,7 @@ export function applyEpisodeUpdate(
     const trimmed = value.trim();
     if (trimmed === '') {
       delete ep.anilistId;
-      if (!ep.skipAniList && ep.anilistEpisode === undefined) {
+      if (!hasAnyEpisodeOverrideField(ep)) {
         delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
       }
     } else if (trimmed.toLowerCase() === 'null') {
@@ -481,6 +497,44 @@ export function applyEpisodeUpdate(
   } else if (field === 'anilistEpisode') {
     const parsed = parseInt(value, 10);
     ep.anilistEpisode = Number.isInteger(parsed) ? parsed : null;
+  } else if (field === 'simklId') {
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      delete ep.simklId;
+      delete ep.simklEpisode;
+      delete ep.simklSeason;
+      if (!hasAnyEpisodeOverrideField(ep)) {
+        delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
+      }
+    } else {
+      const parsed = parseInt(trimmed, 10);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        ep.simklId = parsed;
+        delete ep.skipSimkl;
+      }
+    }
+  } else if (field === 'simklEpisode') {
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      delete ep.simklEpisode;
+      if (!hasAnyEpisodeOverrideField(ep)) {
+        delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
+      }
+    } else {
+      const parsed = parseInt(trimmed, 10);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        ep.simklEpisode = parsed;
+        // Auto-populate simklId (and simklSeason: 0 for inline specials) from cached Simkl match
+        // so editing only the episode number is never dropped by sparse override pruning on save.
+        if (ep.simklId === undefined && cachedSimkl) {
+          ep.simklId = cachedSimkl.simklId;
+          delete ep.skipSimkl;
+          if (cachedSimkl.season === 0) {
+            ep.simklSeason = 0;
+          }
+        }
+      }
+    }
   }
 
   return overrides;
@@ -536,10 +590,98 @@ export function toggleSkipEpisodeOverride(
   ep.skipAniList = !ep.skipAniList;
   if (!ep.skipAniList) {
     delete ep.skipAniList;
-    if (ep.anilistId === undefined) {
+    if (!hasAnyEpisodeOverrideField(ep)) {
       delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
     }
   }
+  return overrides;
+}
+
+/**
+ * Pure function to toggle the skipSimkl state on an episode override.
+ */
+export function toggleSkipSimklEpisodeOverride(
+  overridesData: RawTvdbOverrides,
+  catalogData: Record<string, CatalogShow>,
+  tvdbId: string,
+  seasonNum: string,
+  epNum: string
+): RawTvdbOverrides {
+  const { overrides, ep } = ensureEpisodeInOverrides(
+    overridesData,
+    catalogData,
+    tvdbId,
+    seasonNum,
+    epNum
+  );
+  ep.skipSimkl = !ep.skipSimkl;
+  if (ep.skipSimkl) {
+    delete ep.simklId;
+    delete ep.simklEpisode;
+    delete ep.simklSeason;
+  } else {
+    delete ep.skipSimkl;
+    if (!hasAnyEpisodeOverrideField(ep)) {
+      delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
+    }
+  }
+  return overrides;
+}
+
+/**
+ * Pure function to toggle Simkl Season 0 (inline special: /season-0/episode-N/)
+ * on an episode override. Works both for uncached manual entries (before or after
+ * entering simklId) and for cached entries.
+ */
+export function toggleSimklSpecialOverride(
+  overridesData: RawTvdbOverrides,
+  catalogData: Record<string, CatalogShow>,
+  tvdbId: string,
+  seasonNum: string,
+  epNum: string,
+  cachedSimkl?: CachedSimklEpisodeInfo | null
+): RawTvdbOverrides {
+  const { overrides, ep } = ensureEpisodeInOverrides(
+    overridesData,
+    catalogData,
+    tvdbId,
+    seasonNum,
+    epNum
+  );
+
+  const hasExplicitSeason = ep.simklSeason !== undefined && ep.simklSeason !== null;
+  const currentlySpecial = !ep.skipSimkl && (
+    hasExplicitSeason
+      ? ep.simklSeason === 0
+      : ep.simklId !== undefined
+        ? false
+        : cachedSimkl?.season === 0
+  );
+
+  if (!currentlySpecial) {
+    ep.simklSeason = 0;
+    delete ep.skipSimkl;
+    if (ep.simklId === undefined && cachedSimkl) {
+      ep.simklId = cachedSimkl.simklId;
+      if (ep.simklEpisode === undefined) {
+        ep.simklEpisode = cachedSimkl.episode;
+      }
+    }
+  } else {
+    delete ep.simklSeason;
+    // If cached Simkl defaulted to season 0 and user explicitly switched it OFF,
+    // persist the override with simklId so it overrides cached season 0 -> season 1.
+    if (ep.simklId === undefined && cachedSimkl?.season === 0) {
+      ep.simklId = cachedSimkl.simklId;
+      if (ep.simklEpisode === undefined) {
+        ep.simklEpisode = cachedSimkl.episode;
+      }
+    }
+    if (!hasAnyEpisodeOverrideField(ep)) {
+      delete overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
+    }
+  }
+
   return overrides;
 }
 
@@ -595,6 +737,40 @@ export function applyBatchSeasonOverride(
     const ep = overrides[tvdbId].seasons![seasonNum].episodes![epNum] || {};
     ep.anilistId = anilistId;
     delete ep.skipAniList;
+    overrides[tvdbId].seasons![seasonNum].episodes![epNum] = ep;
+  }
+  return overrides;
+}
+
+/**
+ * Pure function to apply a single Simkl ID across all episodes in a season without altering AniList fields.
+ */
+export function applyBatchSimklSeasonOverride(
+  overridesData: RawTvdbOverrides,
+  catalogData: Record<string, CatalogShow>,
+  tvdbId: string,
+  seasonNum: string,
+  simklId: number
+): RawTvdbOverrides {
+  const season = catalogData[tvdbId]?.seasons?.[seasonNum];
+  if (!season || !season.episodes) return overridesData;
+
+  const overrides: RawTvdbOverrides = structuredClone(overridesData);
+  for (const [epNum] of Object.entries(season.episodes)) {
+    if (!overrides[tvdbId]) {
+      overrides[tvdbId] = { title: catalogData[tvdbId]?.title || '', seasons: {} };
+    }
+    if (!overrides[tvdbId].seasons) overrides[tvdbId].seasons = {};
+    if (!overrides[tvdbId].seasons![seasonNum]) {
+      overrides[tvdbId].seasons![seasonNum] = { episodes: {} };
+    }
+    if (!overrides[tvdbId].seasons![seasonNum].episodes) {
+      overrides[tvdbId].seasons![seasonNum].episodes = {};
+    }
+
+    const ep = overrides[tvdbId].seasons![seasonNum].episodes![epNum] || {};
+    ep.simklId = simklId;
+    delete ep.skipSimkl;
     overrides[tvdbId].seasons![seasonNum].episodes![epNum] = ep;
   }
   return overrides;
@@ -741,5 +917,45 @@ export function revertShowOverride(
     delete updated[tvdbId];
   }
   return updated;
+}
+
+/**
+ * Build a direct Simkl web URL for an anime episode, inline special (season-0), or movie.
+ *
+ * Canonical Simkl formats:
+ * - Regular episode & standalone OVA/Special entry (simklSeason !== 0):
+ *     https://simkl.com/anime/{simklId}/{slug}/episode-{ep}/
+ * - Inline special on a parent Simkl entry (simklSeason === 0):
+ *     https://simkl.com/anime/{simklId}/{slug}/season-0/episode-{ep}/
+ * - Anime movie (isMovie or animeType === 'movie'):
+ *     https://simkl.com/anime/{simklId}/{slug}
+ * - Without a cached slug (e.g. uncached manual override):
+ *     https://simkl.com/anime/{simklId}
+ */
+export function buildSimklEpisodeUrl(params: {
+  simklId: number;
+  slug?: string;
+  season?: number | null;
+  episode?: number | null;
+  isMovie?: boolean;
+  animeType?: string;
+}): string {
+  const { simklId, slug, season, episode, isMovie, animeType } = params;
+  if (!slug) {
+    return `https://simkl.com/anime/${simklId}`;
+  }
+
+  const base = `https://simkl.com/anime/${simklId}/${slug}`;
+  if (isMovie || animeType === 'movie') {
+    return base;
+  }
+
+  if (typeof episode === 'number' && Number.isInteger(episode) && episode > 0) {
+    return season === 0
+      ? `${base}/season-0/episode-${episode}/`
+      : `${base}/episode-${episode}/`;
+  }
+
+  return base;
 }
 

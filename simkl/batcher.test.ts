@@ -184,7 +184,7 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
 
     const animeEntry = payload.anime![0]!;
     expect(animeEntry.ids.anilist).toBe('7740');
-    expect(animeEntry.ids.tvdb).toBe('87491');
+    expect(animeEntry.ids.tvdb).toBeUndefined();
     expect(animeEntry.episodes).toEqual([{ number: 2 }]);
 
     const meta = notFoundMap.get('7740');
@@ -244,11 +244,11 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
     expect(meta?.isSpecial).toBe(false);
   });
 
-  test('sendSyncPayload should suppress apprise alert for not_found specials, but notify for regular episodes', async () => {
+  test('sendSyncPayload should suppress apprise alert for non-anime specials, but notify for anime specials and regular episodes', async () => {
     appConfig.apprise = { url: 'http://apprise.test/notify/apprise', tag: 'mapping' };
-    const appriseCalls: string[] = [];
+    const appriseBodies: Array<{ title: string; body: string }> = [];
 
-    fetchMock = mock((url: string | URL) => {
+    fetchMock = mock((url: string | URL, init?: RequestInit) => {
       const u = url.toString();
       if (u.includes('api.simkl.com')) {
         return Promise.resolve(
@@ -256,7 +256,10 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
             JSON.stringify({
               added: { movies: 0, shows: 0, episodes: 0 },
               not_found: {
-                shows: [{ ids: { anilist: '7740' }, title: 'Special Show' }],
+                shows: [
+                  { ids: { tvdb: '1111' }, title: 'Standard TV Special' },
+                  { ids: { simkl: 45018 }, title: 'Queen Blade Special' },
+                ],
                 episodes: [{ ids: { anilist: '9999' }, title: 'Regular Show' }],
               },
             }),
@@ -264,7 +267,7 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
         );
       }
       if (u.includes('apprise.test')) {
-        appriseCalls.push(u);
+        appriseBodies.push(JSON.parse(String(init?.body ?? '{}')));
         return Promise.resolve(new Response(JSON.stringify({ ok: true })));
       }
       return Promise.resolve(new Response('ok'));
@@ -272,13 +275,22 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
     global.fetch = fetchMock as any;
 
     const notFoundMap = new Map();
-    notFoundMap.set('7740', {
-      id: '7740',
+    notFoundMap.set('1111', {
+      id: '1111',
+      title: 'Breaking Bad - Making Of',
+      link: 'https://simkl.com/search/?q=Breaking%20Bad',
+      mediaType: 'series',
+      isAnime: false,
+      isSpecial: true,
+    });
+    notFoundMap.set('45018', {
+      id: '45018',
       title: 'Queen Blade Special',
-      link: 'https://anilist.co/anime/7740',
+      link: 'https://simkl.com/anime/45018',
       mediaType: 'anime special',
       isAnime: true,
       isSpecial: true,
+      simklId: 45018,
     });
     notFoundMap.set('9999', {
       id: '9999',
@@ -291,8 +303,9 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
 
     await sendSyncPayload(
       {
+        shows: [{ ids: { tvdb: '1111' }, seasons: [{ number: 0, episodes: [{ number: 1 }] }] }],
         anime: [
-          { ids: { anilist: '7740' }, episodes: [{ number: 1 }] },
+          { ids: { simkl: 45018 }, episodes: [{ number: 1 }] },
           { ids: { anilist: '9999' }, episodes: [{ number: 1 }] },
         ],
       },
@@ -300,7 +313,198 @@ describe('Simkl Scrobble Batcher & Debouncer', () => {
       notFoundMap,
     );
 
-    // Only the regular episode (9999) should trigger an Apprise call, NOT the special (7740)!
-    expect(appriseCalls.length).toBe(1);
+    // Anime special (45018) and regular episode (9999) should notify; non-anime special (1111) stays suppressed
+    expect(appriseBodies.length).toBe(2);
+    expect(appriseBodies.map((b) => b.title)).toEqual([
+      'Failed to update Simkl for anime special',
+      'Failed to update Simkl for anime series',
+    ]);
+  });
+
+  test('buildSyncPayload should send clean integer ids.simkl for direct Simkl matches (regular, Bucket 1 OVA, Bucket 2 inline S0, and movies)', () => {
+    const { payload } = buildSyncPayload([
+      {
+        kind: 'anime_episode',
+        simklId: 931899,
+        simklSeason: 1,
+        simklEpisode: 1,
+        episodeNumber: 13,
+        seasonNumber: 3,
+        isSpecial: false,
+        seriesName: 'Attack on Titan',
+        tvdbId: '267440',
+      },
+      {
+        kind: 'anime_episode',
+        simklId: 38688,
+        simklSeason: 1,
+        simklEpisode: 1,
+        episodeNumber: 1,
+        seasonNumber: 0,
+        isSpecial: true,
+        seriesName: 'Attack on Titan',
+        tvdbId: '267440',
+      },
+      {
+        kind: 'anime_episode',
+        simklId: 39687,
+        simklSeason: 0,
+        simklEpisode: 1,
+        episodeNumber: 1,
+        seasonNumber: 0,
+        isSpecial: true,
+        seriesName: 'Attack on Titan',
+        tmdbId: '1429',
+      },
+      {
+        kind: 'anime_movie',
+        simklId: 436948,
+        simklMediaType: 'anime',
+        name: 'A Silent Voice',
+        tmdbId: '378064',
+      },
+      {
+        kind: 'anime_movie',
+        simklId: 49394,
+        simklMediaType: 'anime',
+        simklEpisode: 2,
+        name: 'AOT: Wings of Freedom',
+        tmdbId: '330081',
+      },
+      {
+        kind: 'anime_movie',
+        simklId: 472214,
+        simklMediaType: 'movie',
+        name: 'Non-Anime Film',
+        tmdbId: '27205',
+      },
+    ]);
+
+    expect(payload.anime).toEqual([
+      { ids: { simkl: 931899 }, episodes: [{ number: 1 }] },
+      { ids: { simkl: 38688 }, episodes: [{ number: 1 }] },
+      { ids: { simkl: 436948 }, episodes: [{ number: 1 }] },
+      { ids: { simkl: 49394 }, episodes: [{ number: 2 }] },
+    ]);
+    expect(payload.shows).toEqual([
+      { ids: { simkl: 39687 }, seasons: [{ number: 0, episodes: [{ number: 1 }] }] },
+    ]);
+    expect(payload.movies).toEqual([
+      { ids: { simkl: 472214 }, status: 'completed' },
+    ]);
+  });
+
+  test('buildSyncPayload should set use_tvdb_anime_seasons for TVDB shows and use_tmdb_seasons for TMDB-only shows', () => {
+    const { payload } = buildSyncPayload([
+      {
+        kind: 'standard_episode',
+        seriesName: 'Attack on Titan',
+        seasonNumber: 2,
+        episodeNumber: 4,
+        ids: { tvdb: '267440', tmdb: '1429' },
+      },
+      {
+        kind: 'standard_episode',
+        seriesName: 'TMDB Only Show',
+        seasonNumber: 1,
+        episodeNumber: 3,
+        ids: { tmdb: '99999' },
+      },
+    ]);
+
+    expect(payload.shows?.[0]?.use_tvdb_anime_seasons).toBe(true);
+    expect(payload.shows?.[0]?.use_tmdb_seasons).toBeUndefined();
+    expect(payload.shows?.[1]?.use_tvdb_anime_seasons).toBeUndefined();
+    expect(payload.shows?.[1]?.use_tmdb_seasons).toBe(true);
+  });
+
+  test('sendSyncPayload should use hyphenated app-name/app-version and retry once via TVDB fallback on not_found', async () => {
+    const postedBodies: any[] = [];
+    fetchMock = mock((urlInput: string | URL, opts?: any) => {
+      const url = new URL(urlInput.toString());
+      expect(url.searchParams.get('app-name')).toBe('test-app');
+      expect(url.searchParams.get('app-version')).toBe('2.0');
+
+      const body = JSON.parse(opts.body);
+      postedBodies.push(body);
+
+      if (postedBodies.length === 1) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              added: { movies: 0, shows: 0, episodes: 0, statuses: [] },
+              not_found: {
+                movies: [],
+                shows: [{ ids: { simkl: 999999 } }],
+                episodes: [],
+              },
+            }),
+          ),
+        );
+      }
+
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            added: { movies: 0, shows: 1, episodes: 1, statuses: [] },
+            not_found: { movies: [], shows: [], episodes: [] },
+          }),
+        ),
+      );
+    });
+    global.fetch = fetchMock as any;
+
+    const { payload, notFoundMap } = buildSyncPayload([
+      {
+        kind: 'anime_episode',
+        simklId: 999999,
+        simklSeason: 1,
+        simklEpisode: 1,
+        episodeNumber: 4,
+        seasonNumber: 2,
+        isSpecial: false,
+        seriesName: 'Attack on Titan',
+        tvdbId: '267440',
+      },
+    ]);
+
+    const result = await sendSyncPayload(payload, 'test-token', notFoundMap, 1);
+
+    expect(result.success).toBe(true);
+    expect(result.notFoundCount).toBe(0);
+    expect(postedBodies.length).toBe(2);
+    expect(postedBodies[0].anime[0].ids).toEqual({ simkl: 999999 });
+    expect(postedBodies[1].shows[0].ids.tvdb).toBe('267440');
+    expect(postedBodies[1].shows[0].use_tvdb_anime_seasons).toBe(true);
+    expect(postedBodies[1].shows[0].seasons[0].number).toBe(2);
+    expect(postedBodies[1].shows[0].seasons[0].episodes[0].number).toBe(4);
+  });
+
+  test('sendSyncPayload should NOT retry on HTTP 429 daily user_limit_exceeded', async () => {
+    let callCount = 0;
+    fetchMock = mock(() => {
+      callCount++;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            error: 'user_limit_exceeded',
+            code: 429,
+            message: 'Daily limit reached',
+          }),
+          { status: 429, headers: { 'retry-after': '14400' } },
+        ),
+      );
+    });
+    global.fetch = fetchMock as any;
+
+    const result = await sendSyncPayload(
+      { anime: [{ ids: { simkl: 39687 }, episodes: [{ number: 1 }] }] },
+      'test-token',
+      new Map(),
+      3,
+    );
+
+    expect(result.success).toBe(false);
+    expect(callCount).toBe(1);
   });
 });

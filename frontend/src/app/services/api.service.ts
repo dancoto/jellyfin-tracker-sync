@@ -3,11 +3,14 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   CatalogSyncApiResponse,
+  FetchSimklSeriesApiResponse,
   OverridesApiResponse,
   RawShowOverride,
   RawTvdbOverrides,
   RetireRedundantResult,
   SeriesSyncApiResponse,
+  SimklMappingsMap,
+  SimklShowMappingsMap,
   UsersApiResponse,
 } from '../models/types';
 
@@ -31,12 +34,12 @@ export class ApiService {
     return this.http.post<{ status: string; username: string }>('/api/users/refresh', { username });
   }
 
-  saveOverrides(overrides: RawTvdbOverrides): Observable<{ status: string }> {
-    return this.http.post<{ status: string }>('/api/overrides', { overrides });
+  saveOverrides(overrides: RawTvdbOverrides): Observable<{ status: string; simkl?: SimklMappingsMap }> {
+    return this.http.post<{ status: string; simkl?: SimklMappingsMap }>('/api/overrides', { overrides });
   }
 
-  saveShow(tvdbId: string, show: RawShowOverride): Observable<{ status: string }> {
-    return this.http.post<{ status: string }>('/api/overrides', { tvdbId, show });
+  saveShow(tvdbId: string, show: RawShowOverride): Observable<{ status: string; simkl?: SimklShowMappingsMap }> {
+    return this.http.post<{ status: string; simkl?: SimklShowMappingsMap }>('/api/overrides', { tvdbId, show });
   }
 
   importMappings(options: {
@@ -58,5 +61,12 @@ export class ApiService {
 
   syncSeries(tvdbId: string): Observable<SeriesSyncApiResponse> {
     return this.http.post<SeriesSyncApiResponse>('/api/catalog/sync-series', { tvdbId });
+  }
+
+  fetchSimklSeries(tvdbId: string, forceRefresh: boolean = true): Observable<FetchSimklSeriesApiResponse> {
+    return this.http.post<FetchSimklSeriesApiResponse>('/api/simkl/fetch-series', {
+      tvdbId,
+      forceRefresh,
+    });
   }
 }

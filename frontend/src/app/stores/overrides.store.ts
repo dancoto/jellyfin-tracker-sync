@@ -8,9 +8,11 @@ import {
   OfficialMappingsMap,
   OverridesSummary,
   RawTvdbOverrides,
+  SimklMappingsMap,
 } from '../models/types';
 import {
   applyBatchSeasonOverride,
+  applyBatchSimklSeasonOverride,
   applyEpisodeUpdate,
   applyOfficialEpisode,
   applyOfficialSeasonOverride,
@@ -24,7 +26,9 @@ import {
   revertShowOverride,
   skipUnmappedSeasonOverride,
   toggleCardId,
+  toggleSimklSpecialOverride,
   toggleSkipEpisodeOverride,
+  toggleSkipSimklEpisodeOverride,
 } from './overrides.store.utils';
 
 export interface OverridesState {
@@ -32,9 +36,11 @@ export interface OverridesState {
   overridesData: RawTvdbOverrides;
   savedOverridesData: RawTvdbOverrides;
   officialData: OfficialMappingsMap;
+  simklData: SimklMappingsMap;
   dirtyShows: string[];
   openCards: string[];
   syncingSeriesIds: string[];
+  fetchingSimklSeriesIds: string[];
   allExpanded: boolean;
   currentFilter: string;
   currentSort: string;
@@ -61,9 +67,11 @@ const initialOverridesState: OverridesState = {
   overridesData: {},
   savedOverridesData: {},
   officialData: {},
+  simklData: {},
   dirtyShows: [],
   openCards: [],
   syncingSeriesIds: [],
+  fetchingSimklSeriesIds: [],
   allExpanded: false,
   currentFilter: 'all',
   currentSort: 'missing-desc',
@@ -92,6 +100,7 @@ export const OverridesStore = signalStore(
     const dirtyShowsSet = computed(() => new Set(store.dirtyShows()));
     const openCardsSet = computed(() => new Set(store.openCards()));
     const syncingSeriesSet = computed(() => new Set(store.syncingSeriesIds()));
+    const fetchingSimklSeriesSet = computed(() => new Set(store.fetchingSimklSeriesIds()));
 
     const statsSummary = computed<OverridesSummary>(() =>
       calculateStatsSummary(
@@ -131,6 +140,7 @@ export const OverridesStore = signalStore(
       dirtyShowsSet,
       openCardsSet,
       syncingSeriesSet,
+      fetchingSimklSeriesSet,
       statsSummary,
       filterCounts,
       filteredShows,
@@ -169,6 +179,7 @@ export const OverridesStore = signalStore(
                 overridesData: overrides,
                 savedOverridesData: overrides,
                 officialData: res.official || {},
+                simklData: res.simkl || {},
                 mediaServerLabel: res.mediaServer?.label ?? store.mediaServerLabel(),
                 dirtyShows: [],
                 isLoading: false,
@@ -192,13 +203,17 @@ export const OverridesStore = signalStore(
         mergeMap((tvdbId) => {
           const show = store.overridesData()[tvdbId] || { title: '', seasons: {} };
           return api.saveShow(tvdbId, show).pipe(
-            tap(() => {
+            tap((res) => {
               const updatedSaved = {
                 ...store.savedOverridesData(),
                 [tvdbId]: store.overridesData()[tvdbId],
               };
+              const updatedSimkl = res.simkl
+                ? { ...store.simklData(), [tvdbId]: res.simkl }
+                : store.simklData();
               patchState(store, {
                 savedOverridesData: updatedSaved,
+                simklData: updatedSimkl,
                 dirtyShows: store.dirtyShows().filter((id) => id !== tvdbId),
               });
               const catShow = store.catalogData()[tvdbId];
@@ -221,9 +236,10 @@ export const OverridesStore = signalStore(
         tap(() => patchState(store, { isSaving: true })),
         switchMap(() =>
           api.saveOverrides(store.overridesData()).pipe(
-            tap(() => {
+            tap((res) => {
               patchState(store, {
                 savedOverridesData: store.overridesData(),
+                ...(res.simkl ? { simklData: res.simkl } : {}),
                 dirtyShows: [],
                 isSaving: false,
               });
@@ -286,12 +302,15 @@ export const OverridesStore = signalStore(
 
                 const updatedSaved = { ...store.savedOverridesData() };
                 delete updatedSaved[tvdbId];
+                const updatedSimkl = { ...store.simklData() };
+                delete updatedSimkl[tvdbId];
 
                 patchState(store, {
                   catalogData: catalog,
                   overridesData: overrides,
                   savedOverridesData: updatedSaved,
                   officialData: official,
+                  simklData: updatedSimkl,
                   dirtyShows: store.dirtyShows().filter((id) => id !== tvdbId),
                 });
                 showToast(
@@ -303,8 +322,11 @@ export const OverridesStore = signalStore(
                 const off = res.official
                   ? { ...store.officialData(), [tvdbId]: res.official }
                   : store.officialData();
+                const simkl = res.simkl
+                  ? { ...store.simklData(), [tvdbId]: res.simkl }
+                  : store.simklData();
 
-                patchState(store, { catalogData: cat, officialData: off });
+                patchState(store, { catalogData: cat, officialData: off, simklData: simkl });
                 let msg = `Synced "${s.title || tvdbId}" from ${store.mediaServerLabel()}! (${s.totalEpisodes} episodes)`;
                 let shouldReloadOverrides = false;
                 if (s.prunedOverridesCount > 0) {
@@ -364,15 +386,58 @@ export const OverridesStore = signalStore(
       )
     );
 
+    const fetchSimklSeries = rxMethod<string>(
+      pipe(
+        tap((tvdbId) => {
+          patchState(store, {
+            fetchingSimklSeriesIds: [...store.fetchingSimklSeriesIds(), tvdbId],
+          });
+        }),
+        mergeMap((tvdbId) =>
+          api.fetchSimklSeries(tvdbId, true).pipe(
+            tap((res) => {
+              const catShow = store.catalogData()[tvdbId];
+              const s = res.summary;
+              patchState(store, {
+                simklData: { ...store.simklData(), [tvdbId]: res.simkl },
+                fetchingSimklSeriesIds: store
+                  .fetchingSimklSeriesIds()
+                  .filter((id) => id !== tvdbId),
+              });
+              const title = catShow?.title || tvdbId;
+              const specialsPart =
+                s.mappedSpecials > 0 ? `, ${s.mappedSpecials} special(s)` : '';
+              showToast(
+                `Simkl fetched for "${title}": ${s.mappedEpisodes} ep(s)${specialsPart} matched (${s.resolvedEntries} Simkl entry/entries, ${s.redirectCallsUsed} redirect call(s))`,
+                s.mappedEpisodes + s.mappedSpecials > 0 ? 'success' : 'info'
+              );
+            }),
+            catchError((err) => {
+              const msg = err?.error?.error || err?.message || String(err);
+              showToast(`Simkl fetch error: ${msg}`, 'error');
+              patchState(store, {
+                fetchingSimklSeriesIds: store
+                  .fetchingSimklSeriesIds()
+                  .filter((id) => id !== tvdbId),
+              });
+              return of(null);
+            })
+          )
+        )
+      )
+    );
+
     const updateEpisode = (
       tvdbId: string,
       payload: {
         seasonNum: string;
         epNum: string;
-        field: 'anilistId' | 'anilistEpisode';
+        field: 'anilistId' | 'anilistEpisode' | 'simklId' | 'simklEpisode';
         value: string;
       }
     ) => {
+      const cachedSimkl =
+        store.simklData()[tvdbId]?.[payload.seasonNum]?.[payload.epNum] ?? null;
       const updatedOverrides = applyEpisodeUpdate(
         store.overridesData(),
         store.catalogData(),
@@ -380,7 +445,8 @@ export const OverridesStore = signalStore(
         payload.seasonNum,
         payload.epNum,
         payload.field,
-        payload.value
+        payload.value,
+        cachedSimkl
       );
       patchState(store, { overridesData: updatedOverrides });
       markDirty(tvdbId);
@@ -425,6 +491,39 @@ export const OverridesStore = signalStore(
       markDirty(tvdbId);
     };
 
+    const toggleSkipSimklEpisode = (
+      tvdbId: string,
+      payload: { seasonNum: string; epNum: string }
+    ) => {
+      const updatedOverrides = toggleSkipSimklEpisodeOverride(
+        store.overridesData(),
+        store.catalogData(),
+        tvdbId,
+        payload.seasonNum,
+        payload.epNum
+      );
+      patchState(store, { overridesData: updatedOverrides });
+      markDirty(tvdbId);
+    };
+
+    const toggleSimklSpecialEpisode = (
+      tvdbId: string,
+      payload: { seasonNum: string; epNum: string }
+    ) => {
+      const cachedSimkl =
+        store.simklData()[tvdbId]?.[payload.seasonNum]?.[payload.epNum] ?? null;
+      const updatedOverrides = toggleSimklSpecialOverride(
+        store.overridesData(),
+        store.catalogData(),
+        tvdbId,
+        payload.seasonNum,
+        payload.epNum,
+        cachedSimkl
+      );
+      patchState(store, { overridesData: updatedOverrides });
+      markDirty(tvdbId);
+    };
+
     const clearOverrideEpisode = (
       tvdbId: string,
       payload: { seasonNum: string; epNum: string }
@@ -455,6 +554,25 @@ export const OverridesStore = signalStore(
       markDirty(tvdbId);
       showToast(
         `Applied AniList ID ${payload.anilistId} to Season ${payload.seasonNum}`,
+        'success'
+      );
+    };
+
+    const applyBatchSimklSeason = (
+      tvdbId: string,
+      payload: { seasonNum: string; simklId: number }
+    ) => {
+      const updatedOverrides = applyBatchSimklSeasonOverride(
+        store.overridesData(),
+        store.catalogData(),
+        tvdbId,
+        payload.seasonNum,
+        payload.simklId
+      );
+      patchState(store, { overridesData: updatedOverrides });
+      markDirty(tvdbId);
+      showToast(
+        `Applied Simkl ID ${payload.simklId} to Season ${payload.seasonNum}`,
         'success'
       );
     };
@@ -529,12 +647,16 @@ export const OverridesStore = signalStore(
       cancelShow,
       cancelAllChanges,
       syncSeries,
+      fetchSimklSeries,
       syncLibrary,
       updateEpisode,
       useOfficialEpisode,
       toggleSkipEpisode,
+      toggleSkipSimklEpisode,
+      toggleSimklSpecialEpisode,
       clearOverrideEpisode,
       applyBatchSeason,
+      applyBatchSimklSeason,
       applyOfficialSeason,
       skipUnmappedSeason,
       toggleCard,

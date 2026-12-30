@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import {
   applyBatchSeasonOverride,
+  applyBatchSimklSeasonOverride,
   applyEpisodeUpdate,
   applyOfficialEpisode,
   applyOfficialSeasonOverride,
+  buildSimklEpisodeUrl,
   calculateFilterCounts,
   calculateStatsSummary,
   clearEpisodeOverride,
@@ -27,7 +29,9 @@ import {
   revertShowOverride,
   skipUnmappedSeasonOverride,
   toggleCardId,
+  toggleSimklSpecialOverride,
   toggleSkipEpisodeOverride,
+  toggleSkipSimklEpisodeOverride,
 } from './overrides.store.utils';
 import { CatalogShow, OfficialMappingsMap, RawTvdbOverrides } from '../models/types';
 
@@ -382,7 +386,7 @@ describe('OverridesStore Utils', () => {
   });
 
   describe('Pure Mutations & Overrides Updates', () => {
-    it('applyEpisodeUpdate updates anilistId or anilistEpisode', () => {
+    it('applyEpisodeUpdate updates anilistId, anilistEpisode, simklId, and simklEpisode', () => {
       const updated = applyEpisodeUpdate(
         sampleOverrides,
         sampleCatalog,
@@ -395,6 +399,87 @@ describe('OverridesStore Utils', () => {
       expect(updated['12345'].seasons?.['1']?.episodes?.['1']?.anilistId).toBe(77777);
       // Ensure immutability: original sampleOverrides should not have ep 1
       expect(sampleOverrides['12345'].seasons?.['1']?.episodes?.['1']).toBeUndefined();
+
+      const withSimkl = applyEpisodeUpdate(
+        updated,
+        sampleCatalog,
+        '12345',
+        '1',
+        '1',
+        'simklId',
+        '39687'
+      );
+      const withSimklEp = applyEpisodeUpdate(
+        withSimkl,
+        sampleCatalog,
+        '12345',
+        '1',
+        '1',
+        'simklEpisode',
+        '5'
+      );
+      expect(withSimklEp['12345'].seasons?.['1']?.episodes?.['1']?.simklId).toBe(39687);
+      expect(withSimklEp['12345'].seasons?.['1']?.episodes?.['1']?.simklEpisode).toBe(5);
+      expect(isEpisodeOverridden(withSimklEp['12345'].seasons?.['1']?.episodes?.['1'], null)).toBe(true);
+
+      // Editing simklEpisode alone auto-populates simklId (and simklSeason: 0 for inline specials) from cached Simkl
+      const epOnly = applyEpisodeUpdate(
+        sampleOverrides,
+        sampleCatalog,
+        '12345',
+        '1',
+        '1',
+        'simklEpisode',
+        '7',
+        { simklId: 45018, season: 0, episode: 1, matchSource: 'anilist' }
+      );
+      expect(epOnly['12345'].seasons?.['1']?.episodes?.['1']?.simklId).toBe(45018);
+      expect(epOnly['12345'].seasons?.['1']?.episodes?.['1']?.simklSeason).toBe(0);
+      expect(epOnly['12345'].seasons?.['1']?.episodes?.['1']?.simklEpisode).toBe(7);
+    });
+
+    it('toggleSkipSimklEpisodeOverride toggles skipSimkl without wiping AniList override', () => {
+      const base = applyEpisodeUpdate(
+        sampleOverrides,
+        sampleCatalog,
+        '12345',
+        '1',
+        '1',
+        'anilistId',
+        '77777'
+      );
+      const skipped = toggleSkipSimklEpisodeOverride(base, sampleCatalog, '12345', '1', '1');
+      expect(skipped['12345'].seasons?.['1']?.episodes?.['1']?.skipSimkl).toBe(true);
+      expect(skipped['12345'].seasons?.['1']?.episodes?.['1']?.anilistId).toBe(77777);
+
+      const unskipped = toggleSkipSimklEpisodeOverride(skipped, sampleCatalog, '12345', '1', '1');
+      expect(unskipped['12345'].seasons?.['1']?.episodes?.['1']?.skipSimkl).toBeUndefined();
+      expect(unskipped['12345'].seasons?.['1']?.episodes?.['1']?.anilistId).toBe(77777);
+    });
+
+    it('toggleSimklSpecialOverride toggles simklSeason: 0 for manual and cached entries', () => {
+      // 1. Uncached manual entry: toggle S0 ON before entering simklId, then set simklId + simklEpisode
+      const s0On = toggleSimklSpecialOverride(sampleOverrides, sampleCatalog, '12345', '1', '1', null);
+      expect(s0On['12345'].seasons?.['1']?.episodes?.['1']?.simklSeason).toBe(0);
+
+      const withId = applyEpisodeUpdate(s0On, sampleCatalog, '12345', '1', '1', 'simklId', '38107');
+      const withEp = applyEpisodeUpdate(withId, sampleCatalog, '12345', '1', '1', 'simklEpisode', '3');
+      expect(withEp['12345'].seasons?.['1']?.episodes?.['1']?.simklId).toBe(38107);
+      expect(withEp['12345'].seasons?.['1']?.episodes?.['1']?.simklSeason).toBe(0);
+      expect(withEp['12345'].seasons?.['1']?.episodes?.['1']?.simklEpisode).toBe(3);
+
+      // Toggle S0 OFF again -> clears simklSeason while keeping simklId and simklEpisode
+      const s0Off = toggleSimklSpecialOverride(withEp, sampleCatalog, '12345', '1', '1', null);
+      expect(s0Off['12345'].seasons?.['1']?.episodes?.['1']?.simklSeason).toBeUndefined();
+      expect(s0Off['12345'].seasons?.['1']?.episodes?.['1']?.simklId).toBe(38107);
+      expect(s0Off['12345'].seasons?.['1']?.episodes?.['1']?.simklEpisode).toBe(3);
+
+      // 2. Cached S0 special toggled OFF -> populates simklId override so it switches to flat episode
+      const cachedS0 = { simklId: 45018, season: 0, episode: 2, matchSource: 'anilist' as const };
+      const overrideToFlat = toggleSimklSpecialOverride(sampleOverrides, sampleCatalog, '12345', '1', '1', cachedS0);
+      expect(overrideToFlat['12345'].seasons?.['1']?.episodes?.['1']?.simklId).toBe(45018);
+      expect(overrideToFlat['12345'].seasons?.['1']?.episodes?.['1']?.simklEpisode).toBe(2);
+      expect(overrideToFlat['12345'].seasons?.['1']?.episodes?.['1']?.simklSeason).toBeUndefined();
     });
 
     it('applyOfficialEpisode sets official mapping on episode', () => {
@@ -448,6 +533,16 @@ describe('OverridesStore Utils', () => {
       expect(eps?.['1']?.anilistId).toBe(54321);
       expect(eps?.['2']?.anilistId).toBe(54321);
       expect(eps?.['3']?.anilistId).toBe(54321);
+    });
+
+    it('applyBatchSimklSeasonOverride applies simklId to all episodes without clobbering AniList overrides', () => {
+      const withAnilist = applyBatchSeasonOverride(sampleOverrides, sampleCatalog, '12345', '1', 54321);
+      const batchSimkl = applyBatchSimklSeasonOverride(withAnilist, sampleCatalog, '12345', '1', 39687);
+      const eps = batchSimkl['12345'].seasons?.['1']?.episodes;
+      expect(eps?.['1']?.simklId).toBe(39687);
+      expect(eps?.['2']?.simklId).toBe(39687);
+      expect(eps?.['3']?.simklId).toBe(39687);
+      expect(eps?.['1']?.anilistId).toBe(54321);
     });
 
     it('applyOfficialSeasonOverride applies available official mappings', () => {
@@ -525,6 +620,62 @@ describe('OverridesStore Utils', () => {
       const revertedAdded = revertShowOverride(addedShowOverrides, sampleOverrides, '99999');
       // Should be removed completely since 99999 was not in sampleOverrides
       expect(revertedAdded['99999']).toBeUndefined();
+    });
+
+    it('buildSimklEpisodeUrl builds direct episode, season-0 special, standalone OVA, and movie URLs', () => {
+      // Regular main season episode
+      expect(
+        buildSimklEpisodeUrl({
+          simklId: 38107,
+          slug: 'ikkitousen-xtreme-xecutor',
+          season: 1,
+          episode: 1,
+          animeType: 'tv',
+        })
+      ).toBe('https://simkl.com/anime/38107/ikkitousen-xtreme-xecutor/episode-1/');
+
+      // Inline special (Bucket 2, simklSeason === 0)
+      expect(
+        buildSimklEpisodeUrl({
+          simklId: 45018,
+          slug: 'queens-blade-rurou-no-senshi',
+          season: 0,
+          episode: 7,
+          animeType: 'tv',
+        })
+      ).toBe('https://simkl.com/anime/45018/queens-blade-rurou-no-senshi/season-0/episode-7/');
+
+      // Standalone OVA / TV entry mapped from TVDB S0 (Western Wolves, Queen's Blade OVA) -> simklSeason 1
+      expect(
+        buildSimklEpisodeUrl({
+          simklId: 921303,
+          slug: 'ikkitousen-western-wolves',
+          season: 1,
+          episode: 2,
+          animeType: 'tv',
+        })
+      ).toBe('https://simkl.com/anime/921303/ikkitousen-western-wolves/episode-2/');
+
+      // Anime movie -> no /episode-1/ suffix
+      expect(
+        buildSimklEpisodeUrl({
+          simklId: 436948,
+          slug: 'eiga-koe-no-katachi',
+          season: 1,
+          episode: 1,
+          isMovie: true,
+          animeType: 'movie',
+        })
+      ).toBe('https://simkl.com/anime/436948/eiga-koe-no-katachi');
+
+      // Missing slug (uncached manual override) -> base ID URL so Simkl redirects safely
+      expect(
+        buildSimklEpisodeUrl({
+          simklId: 38107,
+          season: 1,
+          episode: 1,
+        })
+      ).toBe('https://simkl.com/anime/38107');
     });
   });
 });

@@ -227,8 +227,18 @@ export class AnimeResolver {
           source: 'overrides',
           isSkipped: true,
           skipAniList: true,
+          skipSimkl: true,
         };
       }
+
+      const simklOverride =
+        !tvdbOverride.skipSimkl && tvdbOverride.simklId !== undefined
+          ? {
+              simklId: tvdbOverride.simklId,
+              season: tvdbOverride.simklSeason ?? 1,
+              episode: tvdbOverride.simklEpisode ?? episodeNumber,
+            }
+          : undefined;
 
       if (tvdbOverride.anilistId !== undefined) {
         return {
@@ -240,7 +250,9 @@ export class AnimeResolver {
             mediaId: tvdbOverride.anilistId,
             episodeNumber: tvdbOverride.anilistEpisode ?? episodeNumber,
           },
+          ...(simklOverride ? { simkl: simklOverride } : {}),
           skipAniList: false,
+          ...(tvdbOverride.skipSimkl ? { skipSimkl: true } : {}),
         };
       }
 
@@ -250,7 +262,9 @@ export class AnimeResolver {
           isSpecial: seasonNumber === 0,
           kind: seasonNumber === 0 ? 'special' : 'regular',
           source: 'overrides',
+          ...(simklOverride ? { simkl: simklOverride } : {}),
           skipAniList: true,
+          ...(tvdbOverride.skipSimkl ? { skipSimkl: true } : {}),
         };
       }
 
@@ -260,14 +274,20 @@ export class AnimeResolver {
           isSpecial: tvdbOverride.isSpecial ?? seasonNumber === 0,
           kind: (tvdbOverride.isSpecial ?? seasonNumber === 0) ? 'special' : 'regular',
           source: 'overrides',
+          ...(simklOverride ? { simkl: simklOverride } : {}),
           skipAniList: false,
+          ...(tvdbOverride.skipSimkl ? { skipSimkl: true } : {}),
         };
       }
 
-      // If anilistId is undefined in override, check official mapping first
+      // If anilistId is undefined in override (e.g., Simkl-only override), check official mapping first
       const official = this.resolveOfficialEpisode(series, seasonNumber, episodeNumber);
       if (official) {
-        return official;
+        return {
+          ...official,
+          ...(simklOverride ? { simkl: simklOverride } : {}),
+          ...(tvdbOverride.skipSimkl ? { skipSimkl: true } : {}),
+        };
       }
 
       return {
@@ -275,7 +295,9 @@ export class AnimeResolver {
         isSpecial: tvdbOverride.isSpecial ?? seasonNumber === 0,
         kind: (tvdbOverride.isSpecial ?? seasonNumber === 0) ? 'special' : 'regular',
         source: 'overrides',
+        ...(simklOverride ? { simkl: simklOverride } : {}),
         skipAniList: false,
+        ...(tvdbOverride.skipSimkl ? { skipSimkl: true } : {}),
       };
     }
 
@@ -362,6 +384,10 @@ export class AnimeResolver {
       movie.jellyfinSeriesId ? `jf-${movie.jellyfinSeriesId}` : undefined,
     ].filter((k): k is string => Boolean(k));
 
+    let pendingSimklMovieOverride:
+      | { simkl?: { simklId: number; season: number; episode: number }; skipSimkl?: boolean }
+      | undefined;
+
     if (this.tvdbOverrides && candidateKeys.length > 0) {
       const tvdbOverride = this.tvdbOverrides.getEpisodeOverride(candidateKeys, 0, 1);
       if (tvdbOverride) {
@@ -371,13 +397,26 @@ export class AnimeResolver {
             source: 'overrides',
             isSkipped: true,
             skipAniList: true,
+            skipSimkl: true,
           };
         }
+
+        const simklOverride =
+          !tvdbOverride.skipSimkl && tvdbOverride.simklId !== undefined
+            ? {
+                simklId: tvdbOverride.simklId,
+                season: tvdbOverride.simklSeason ?? 1,
+                episode: tvdbOverride.simklEpisode ?? 1,
+              }
+            : undefined;
+
         if (tvdbOverride.skipAniList) {
           return {
             episodeNumber: 1,
             source: 'overrides',
+            ...(simklOverride ? { simkl: simklOverride } : {}),
             skipAniList: true,
+            ...(tvdbOverride.skipSimkl ? { skipSimkl: true } : {}),
           };
         }
         if (tvdbOverride.anilistId !== undefined) {
@@ -388,14 +427,26 @@ export class AnimeResolver {
               mediaId: tvdbOverride.anilistId,
               episodeNumber: tvdbOverride.anilistEpisode ?? 1,
             },
+            ...(simklOverride ? { simkl: simklOverride } : {}),
             skipAniList: false,
+            ...(tvdbOverride.skipSimkl ? { skipSimkl: true } : {}),
           };
         }
         if (tvdbOverride.isExplicitNull) {
           return {
             episodeNumber: tvdbOverride.anilistEpisode ?? 1,
             source: 'overrides',
+            ...(simklOverride ? { simkl: simklOverride } : {}),
             skipAniList: false,
+            ...(tvdbOverride.skipSimkl ? { skipSimkl: true } : {}),
+          };
+        }
+
+        // Simkl-only override on movie: preserve and merge with official AniList resolution below
+        if (simklOverride || tvdbOverride.skipSimkl) {
+          pendingSimklMovieOverride = {
+            ...(simklOverride ? { simkl: simklOverride } : {}),
+            ...(tvdbOverride.skipSimkl ? { skipSimkl: true } : {}),
           };
         }
       }
@@ -410,12 +461,26 @@ export class AnimeResolver {
           episodeNumber: match.episodeNumber,
           source: 'overrides',
         };
-        return this.attachAniListMovieMapping(candidate, movie);
+        const resolved = this.attachAniListMovieMapping(candidate, movie);
+        return pendingSimklMovieOverride ? { ...resolved, ...pendingSimklMovieOverride } : resolved;
       }
     }
 
     // 3. Fall back to official movie mappings
-    return this.resolveOfficialMovie(movie);
+    const official = this.resolveOfficialMovie(movie);
+    if (official) {
+      return pendingSimklMovieOverride ? { ...official, ...pendingSimklMovieOverride } : official;
+    }
+
+    if (pendingSimklMovieOverride) {
+      return {
+        episodeNumber: 1,
+        source: 'overrides',
+        ...pendingSimklMovieOverride,
+      };
+    }
+
+    return null;
   }
 
   public resolveOfficialMovie(movie: MovieLookupQuery): AnimeMovieResult | null {

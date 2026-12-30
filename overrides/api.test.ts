@@ -2,6 +2,7 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import {
+  handleFetchSimklSeries,
   handleGetOverrides,
   handleImportOverrides,
   handleRetireRedundantOverrides,
@@ -10,6 +11,9 @@ import {
   handleSyncSeries,
   mergeOrphanedOverridesIntoCatalog,
 } from './api';
+import { saveCatalog } from './catalog';
+import { SimklCacheDatabase } from '../simkl/cache-db';
+import { defaultSimklResolver } from '../simkl/resolver';
 
 describe('Overrides Web Endpoints', () => {
   test('Single Page Application index should exist with app mount element', async () => {
@@ -255,6 +259,120 @@ describe('Overrides Web Endpoints', () => {
     } finally {
       if (existsSync(tempCatalogPath)) {
         unlinkSync(tempCatalogPath);
+      }
+    }
+  });
+
+  test('handleFetchSimklSeries should validate tvdbId, block private shows, and return cached mappings on fetch', async () => {
+    const tempCatalogPath = `/tmp/test-simkl-fetch-cat-${Date.now()}-${Math.random().toString(36).slice(2)}.db`;
+    const tempOverridesPath = `/tmp/test-simkl-fetch-ovr-${Date.now()}-${Math.random().toString(36).slice(2)}.json`;
+    const testDb = new SimklCacheDatabase(':memory:');
+    const origFetch = globalThis.fetch;
+
+    try {
+      defaultSimklResolver.setCacheDb(testDb);
+      saveCatalog(
+        {
+          lastUpdated: new Date().toISOString(),
+          shows: {
+            '267440': {
+              tvdbId: '267440',
+              title: 'Attack on Titan',
+              tmdbId: '1429',
+              seasons: {
+                '1': { seasonNumber: 1, episodes: { '1': { episodeNumber: 1, name: 'Ep 1', exists: true } } },
+              },
+            },
+            '999888': {
+              tvdbId: '999888',
+              title: 'Private Anime',
+              isPrivate: true,
+              seasons: {
+                '1': { seasonNumber: 1, episodes: { '1': { episodeNumber: 1, name: 'Ep 1', exists: true } } },
+              },
+            },
+          },
+        },
+        tempCatalogPath,
+      );
+      writeFileSync(tempOverridesPath, '{}', 'utf-8');
+
+      // 1. Missing tvdbId -> 400
+      const missingRes = await handleFetchSimklSeries(
+        new Request('http://localhost:3000/api/simkl/fetch-series', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        }),
+      );
+      expect(missingRes.status).toBe(400);
+
+      // 2. Private show -> 400
+      const privateRes = await handleFetchSimklSeries(
+        new Request('http://localhost:3000/api/simkl/fetch-series', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tvdbId: '999888',
+            customCatalogPath: tempCatalogPath,
+            customOverridesPath: tempOverridesPath,
+          }),
+        }),
+      );
+      expect(privateRes.status).toBe(400);
+
+      // 3. Valid public show -> resolves via mocked Simkl endpoints and returns simkl map
+      globalThis.fetch = (async (urlInput: string | URL) => {
+        const url = new URL(urlInput.toString());
+        if (url.pathname === '/redirect' && url.searchParams.get('tvdb') === '267440') {
+          return new Response(null, {
+            status: 301,
+            headers: { location: 'https://simkl.com/anime/39687/shingeki-no-kyojin' },
+          });
+        }
+        if (url.pathname === '/anime/39687') {
+          return new Response(
+            JSON.stringify({
+              title: 'Shingeki no Kyojin',
+              anime_type: 'tv',
+              status: 'ended',
+              ids: { simkl: 39687, slug: 'shingeki-no-kyojin', tvdb: '267440', tmdb: '1429', anilist: '16498' },
+              mapped_tvdb_seasons: [1],
+            }),
+          );
+        }
+        if (url.pathname === '/anime/episodes/39687') {
+          return new Response(
+            JSON.stringify([
+              { episode: 1, type: 'episode', tvdb: { season: 1, episode: 1 }, tmdb: { season: 1, episode: 1 } },
+            ]),
+          );
+        }
+        return new Response(null, { status: 404 });
+      }) as any;
+
+      const okRes = await handleFetchSimklSeries(
+        new Request('http://localhost:3000/api/simkl/fetch-series', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tvdbId: '267440',
+            customCatalogPath: tempCatalogPath,
+            customOverridesPath: tempOverridesPath,
+          }),
+        }),
+      );
+      expect(okRes.status).toBe(200);
+      const okData = (await okRes.json()) as any;
+      expect(okData.success).toBe(true);
+      expect(okData.summary.mappedEpisodes).toBe(1);
+      expect(okData.simkl['1']['1'].simklId).toBe(39687);
+    } finally {
+      globalThis.fetch = origFetch;
+      defaultSimklResolver.setCacheDb(null);
+      testDb.close();
+      for (const p of [tempCatalogPath, `${tempCatalogPath}-wal`, `${tempCatalogPath}-shm`, tempOverridesPath]) {
+        if (existsSync(p)) unlinkSync(p);
       }
     }
   });

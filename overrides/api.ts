@@ -8,11 +8,17 @@ import {
 import { getMediaServerClient } from '../media-server';
 import { getMediaServerConfig } from '../shared/config';
 import {
+  defaultSimklResolver,
+  type SimklMappingsMap,
+  type SimklShowMappingsMap,
+} from '../simkl/resolver';
+import {
   loadCatalog,
   pruneSparseOverrides,
   syncMediaServerCatalog,
   syncMediaServerSeries,
   type AnimeCatalog,
+  type CatalogShow,
   type CatalogSyncOptions,
 } from './catalog';
 import { retireRedundantOverrides } from './retire';
@@ -26,6 +32,87 @@ export type OfficialMappingsMap = Record<
   string,
   Record<string, Record<string, OfficialEpisodeInfo | null>>
 >;
+
+const computeOfficialForShow = (
+  tvdbId: string,
+  show: CatalogShow,
+): Record<string, Record<string, OfficialEpisodeInfo | null>> => {
+  const effectiveTmdbId =
+    show.tmdbId || (tvdbId.startsWith('tmdb-') ? tvdbId.slice('tmdb-'.length) : undefined);
+  const officialForShow: Record<string, Record<string, OfficialEpisodeInfo | null>> = {};
+
+  for (const [seasonNumStr, season] of Object.entries(show.seasons || {})) {
+    const seasonNum = parseInt(seasonNumStr, 10);
+    officialForShow[seasonNumStr] = {};
+    for (const [epNumStr] of Object.entries(season.episodes || {})) {
+      const epNum = parseInt(epNumStr, 10);
+      let resolved = defaultAnimeResolver.resolveOfficialEpisode(
+        { tvdbId, tmdbId: effectiveTmdbId },
+        seasonNum,
+        epNum,
+      );
+
+      if (!resolved?.anilist && seasonNum === 0 && epNum === 1) {
+        const movieResolved = defaultAnimeResolver.resolveOfficialMovie({
+          tvdbId,
+          tmdbId: effectiveTmdbId,
+        });
+        if (movieResolved?.anilist) {
+          resolved = {
+            episodeNumber: movieResolved.episodeNumber,
+            isSpecial: false,
+            kind: 'regular',
+            source: movieResolved.source,
+            anilist: movieResolved.anilist,
+          };
+        }
+      }
+
+      officialForShow[seasonNumStr][epNumStr] = resolved?.anilist
+        ? {
+            anilistId: resolved.anilist.mediaId,
+            anilistEpisode: resolved.anilist.episodeNumber,
+          }
+        : null;
+    }
+  }
+
+  return officialForShow;
+};
+
+const computeEffectiveAnilistForShow = (
+  show: CatalogShow,
+  overrideShow: RawShowOverride | undefined,
+  officialForShow: Record<string, Record<string, OfficialEpisodeInfo | null>>,
+): Record<string, Record<string, OfficialEpisodeInfo | null>> => {
+  const effective: Record<string, Record<string, OfficialEpisodeInfo | null>> = {};
+
+  for (const [seasonNumStr, season] of Object.entries(show.seasons || {})) {
+    effective[seasonNumStr] = {};
+    const overrideSeason = overrideShow?.seasons?.[seasonNumStr];
+
+    for (const [epNumStr] of Object.entries(season.episodes || {})) {
+      const epNum = parseInt(epNumStr, 10);
+      const ovr = overrideSeason?.episodes?.[epNumStr];
+      const off = officialForShow[seasonNumStr]?.[epNumStr] ?? null;
+
+      if (ovr?.skip || ovr?.skipAniList) {
+        effective[seasonNumStr][epNumStr] = null;
+      } else if (ovr && ovr.anilistId === null) {
+        effective[seasonNumStr][epNumStr] = null;
+      } else if (ovr && ovr.anilistId !== undefined) {
+        const parsed = parseInt(String(ovr.anilistId), 10);
+        effective[seasonNumStr][epNumStr] = Number.isInteger(parsed)
+          ? { anilistId: parsed, anilistEpisode: ovr.anilistEpisode ?? epNum }
+          : off;
+      } else {
+        effective[seasonNumStr][epNumStr] = off;
+      }
+    }
+  }
+
+  return effective;
+};
 
 /**
  * Adds synthetic catalog entries for shows that exist in mapping-overrides.json
@@ -116,49 +203,26 @@ export const handleGetOverrides = async (): Promise<Response> => {
   // without leaking private shows into the public view.
   mergeOrphanedOverridesIntoCatalog(catalogShows, overrides);
 
-  // Pre-compute official AniList mappings for all episodes in the catalog
+  // Pre-compute official AniList mappings and pure-cache Simkl mappings (0 Simkl HTTP calls)
   const official: OfficialMappingsMap = {};
+  const simkl: SimklMappingsMap = {};
   for (const [tvdbId, show] of Object.entries(catalogShows)) {
-    const effectiveTmdbId =
-      show.tmdbId || (tvdbId.startsWith('tmdb-') ? tvdbId.slice('tmdb-'.length) : undefined);
-    official[tvdbId] = {};
-    for (const [seasonNumStr, season] of Object.entries(show.seasons || {})) {
-      const seasonNum = parseInt(seasonNumStr, 10);
-      official[tvdbId][seasonNumStr] = {};
-      for (const [epNumStr] of Object.entries(season.episodes || {})) {
-        const epNum = parseInt(epNumStr, 10);
-        let resolved = defaultAnimeResolver.resolveOfficialEpisode(
-          { tvdbId, tmdbId: effectiveTmdbId },
-          seasonNum,
-          epNum,
-        );
+    const officialForShow = computeOfficialForShow(tvdbId, show);
+    official[tvdbId] = officialForShow;
 
-        // Fallback: If Season 0 Episode 1 (standalone movie) is not a TV special, check official movie mapping
-        if (!resolved?.anilist && seasonNum === 0 && epNum === 1) {
-          const movieResolved = defaultAnimeResolver.resolveOfficialMovie({
-            tvdbId,
-            tmdbId: effectiveTmdbId,
-          });
-          if (movieResolved?.anilist) {
-            resolved = {
-              episodeNumber: movieResolved.episodeNumber,
-              isSpecial: false,
-              kind: 'regular',
-              source: movieResolved.source,
-              anilist: movieResolved.anilist,
-            };
-          }
-        }
-
-        if (resolved?.anilist) {
-          official[tvdbId][seasonNumStr][epNumStr] = {
-            anilistId: resolved.anilist.mediaId,
-            anilistEpisode: resolved.anilist.episodeNumber,
-          };
-        } else {
-          official[tvdbId][seasonNumStr][epNumStr] = null;
-        }
-      }
+    if (!show.isPrivate) {
+      const effectiveAnilist = computeEffectiveAnilistForShow(
+        show,
+        overrides[tvdbId],
+        officialForShow,
+      );
+      simkl[tvdbId] = defaultSimklResolver.lookupCachedShowSimklMap({
+        tvdbId,
+        tmdbId: show.tmdbId,
+        isMovie: show.isMovie,
+        seasons: show.seasons || {},
+        anilistByEpisode: effectiveAnilist,
+      });
     }
   }
 
@@ -168,6 +232,7 @@ export const handleGetOverrides = async (): Promise<Response> => {
     catalog: catalogShows,
     overrides,
     official,
+    simkl,
     lastUpdated: catalogData.lastUpdated,
     mediaServer: {
       type: mediaClient.type,
@@ -234,7 +299,47 @@ export const handleSaveOverrides = async (req: Request): Promise<Response> => {
       console.error('Failed reloading AnimeResolver:', err);
     }
 
-    return Response.json({ status: 'saved' });
+    // Return refreshed cache-only Simkl mappings (0 Simkl HTTP calls) so UI updates immediately
+    if (body.tvdbId) {
+      const catShow = catalogShows[body.tvdbId];
+      let simklForShow: SimklShowMappingsMap | undefined;
+      if (catShow && !catShow.isPrivate) {
+        const officialForShow = computeOfficialForShow(body.tvdbId, catShow);
+        const effectiveAnilist = computeEffectiveAnilistForShow(
+          catShow,
+          currentOverrides[body.tvdbId],
+          officialForShow,
+        );
+        simklForShow = defaultSimklResolver.lookupCachedShowSimklMap({
+          tvdbId: body.tvdbId,
+          tmdbId: catShow.tmdbId,
+          isMovie: catShow.isMovie,
+          seasons: catShow.seasons || {},
+          anilistByEpisode: effectiveAnilist,
+        });
+      }
+      return Response.json({ status: 'saved', ...(simklForShow ? { simkl: simklForShow } : {}) });
+    }
+
+    const refreshedSimkl: SimklMappingsMap = {};
+    for (const [id, catShow] of Object.entries(catalogShows)) {
+      if (catShow.isPrivate) continue;
+      const officialForShow = computeOfficialForShow(id, catShow);
+      const effectiveAnilist = computeEffectiveAnilistForShow(
+        catShow,
+        currentOverrides[id],
+        officialForShow,
+      );
+      refreshedSimkl[id] = defaultSimklResolver.lookupCachedShowSimklMap({
+        tvdbId: id,
+        tmdbId: catShow.tmdbId,
+        isMovie: catShow.isMovie,
+        seasons: catShow.seasons || {},
+        anilistByEpisode: effectiveAnilist,
+      });
+    }
+
+    return Response.json({ status: 'saved', simkl: refreshedSimkl });
   } catch (err) {
     console.error('Error saving overrides:', err);
     return Response.json(
@@ -335,51 +440,33 @@ export const handleSyncSeries = async (req: Request): Promise<Response> => {
       autoMapSequentialOverrides: true,
     });
 
-    const officialForShow: Record<
-      string,
-      Record<string, { anilistId: number; anilistEpisode: number } | null>
-    > = {};
+    let officialForShow: Record<string, Record<string, OfficialEpisodeInfo | null>> = {};
+    let simklForShow: SimklShowMappingsMap | undefined;
 
     if (summary.show) {
-      const effectiveTmdbId =
-        summary.show.tmdbId ||
-        (summary.tvdbId.startsWith('tmdb-') ? summary.tvdbId.slice('tmdb-'.length) : undefined);
-      for (const [seasonNumStr, season] of Object.entries(summary.show.seasons || {})) {
-        const seasonNum = parseInt(seasonNumStr, 10);
-        officialForShow[seasonNumStr] = {};
-        for (const [epNumStr] of Object.entries(season.episodes || {})) {
-          const epNum = parseInt(epNumStr, 10);
-          let resolved = defaultAnimeResolver.resolveOfficialEpisode(
-            { tvdbId: summary.tvdbId, tmdbId: effectiveTmdbId },
-            seasonNum,
-            epNum,
-          );
-
-          if (!resolved?.anilist && seasonNum === 0 && epNum === 1) {
-            const movieResolved = defaultAnimeResolver.resolveOfficialMovie({
-              tvdbId: summary.tvdbId,
-              tmdbId: effectiveTmdbId,
-            });
-            if (movieResolved?.anilist) {
-              resolved = {
-                episodeNumber: movieResolved.episodeNumber,
-                isSpecial: false,
-                kind: 'regular',
-                source: movieResolved.source,
-                anilist: movieResolved.anilist,
-              };
-            }
-          }
-
-          if (resolved?.anilist) {
-            officialForShow[seasonNumStr][epNumStr] = {
-              anilistId: resolved.anilist.mediaId,
-              anilistEpisode: resolved.anilist.episodeNumber,
-            };
-          } else {
-            officialForShow[seasonNumStr][epNumStr] = null;
+      officialForShow = computeOfficialForShow(summary.tvdbId, summary.show);
+      if (!summary.show.isPrivate) {
+        const overridesPath = TvdbOverridesIndex.getFilePath(body.customOverridesPath);
+        let overrides: RawTvdbOverrides = {};
+        if (existsSync(overridesPath)) {
+          try {
+            overrides = JSON.parse(readFileSync(overridesPath, 'utf-8')) as RawTvdbOverrides;
+          } catch {
+            overrides = {};
           }
         }
+        const effectiveAnilist = computeEffectiveAnilistForShow(
+          summary.show,
+          overrides[summary.tvdbId],
+          officialForShow,
+        );
+        simklForShow = defaultSimklResolver.lookupCachedShowSimklMap({
+          tvdbId: summary.tvdbId,
+          tmdbId: summary.show.tmdbId,
+          isMovie: summary.show.isMovie,
+          seasons: summary.show.seasons || {},
+          anilistByEpisode: effectiveAnilist,
+        });
       }
     }
 
@@ -387,9 +474,89 @@ export const handleSyncSeries = async (req: Request): Promise<Response> => {
       success: true,
       summary,
       official: officialForShow,
+      ...(simklForShow ? { simkl: simklForShow } : {}),
     });
   } catch (err) {
     console.error('Error syncing series from media server:', err);
+    return Response.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      { status: 500 },
+    );
+  }
+};
+
+export const handleFetchSimklSeries = async (req: Request): Promise<Response> => {
+  try {
+    const body = (await req.json()) as {
+      tvdbId?: string;
+      forceRefresh?: boolean;
+      customCatalogPath?: string;
+      customOverridesPath?: string;
+    };
+
+    if (!body.tvdbId) {
+      return Response.json({ error: 'Missing tvdbId parameter' }, { status: 400 });
+    }
+
+    if (!defaultAnimeResolver.isInitialized()) {
+      try {
+        await defaultAnimeResolver.initialize();
+      } catch (err) {
+        console.warn('AnimeResolver: failed initializing in handleFetchSimklSeries:', err);
+      }
+    }
+
+    const overridesPath = TvdbOverridesIndex.getFilePath(body.customOverridesPath);
+    let overrides: RawTvdbOverrides = {};
+    if (existsSync(overridesPath)) {
+      try {
+        overrides = JSON.parse(readFileSync(overridesPath, 'utf-8')) as RawTvdbOverrides;
+      } catch {
+        overrides = {};
+      }
+    }
+
+    const catalogData = loadCatalog(body.customCatalogPath);
+    const catalogShows: AnimeCatalog = { ...catalogData.shows };
+    mergeOrphanedOverridesIntoCatalog(catalogShows, overrides);
+
+    const show = catalogShows[body.tvdbId];
+    if (!show) {
+      return Response.json({ error: `Show "${body.tvdbId}" not found in catalog` }, { status: 404 });
+    }
+
+    if (show.isPrivate) {
+      return Response.json(
+        { error: 'Private anime library items are excluded from Simkl.' },
+        { status: 400 },
+      );
+    }
+
+    const officialForShow = computeOfficialForShow(body.tvdbId, show);
+    const effectiveAnilist = computeEffectiveAnilistForShow(
+      show,
+      overrides[body.tvdbId],
+      officialForShow,
+    );
+
+    const { summary, simkl } = await defaultSimklResolver.fetchSimklForShow({
+      tvdbId: body.tvdbId,
+      tmdbId: show.tmdbId,
+      title: show.title,
+      isMovie: show.isMovie,
+      seasons: show.seasons || {},
+      anilistByEpisode: effectiveAnilist,
+      forceRefresh: body.forceRefresh !== false,
+    });
+
+    return Response.json({
+      success: true,
+      tvdbId: body.tvdbId,
+      summary,
+      simkl,
+    });
+  } catch (err) {
+    console.error('Error fetching Simkl mappings for series:', err);
     return Response.json(
       { error: err instanceof Error ? err.message : String(err) },
       { status: 500 },

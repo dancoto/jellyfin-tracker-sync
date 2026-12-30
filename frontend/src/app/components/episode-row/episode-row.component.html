@@ -9,75 +9,164 @@
   </td>
 }
 <td class="ep-name" [matTooltip]="epName()">{{ epName() }}</td>
+
+<!-- Symmetrical AniList Column -->
 <td>
-  @if (official(); as off) {
-    <a
-      [href]="'https://anilist.co/anime/' + off.anilistId"
-      target="_blank"
-      class="badge-official"
-      matTooltip="Official AniBridge / AnimeList mapping"
-    >
-      🌸 {{ off.anilistId }} <span class="official-sub">Ep {{ off.anilistEpisode }}</span> ↗
-    </a>
-  } @else {
-    <span class="badge-none">None / Unmapped</span>
-  }
-</td>
-<td>
-  <div class="id-input-group">
-    <input
-      type="text"
-      inputmode="numeric"
-      class="id-input"
-      [class.null-val]="isIdNullVal()"
-      [value]="anilistIdValue()"
-      [placeholder]="idInputPlaceholder()"
-      aria-label="Override AniList Media ID"
-      matTooltip="Override AniList Media ID (leave blank to use official mapping, or type null to unmap)"
-      (change)="onIdChange($event)"
-    />
-    <input
-      type="number"
-      class="id-input ep-sub-input"
-      [value]="anilistEpisodeValue()"
-      aria-label="AniList Episode Number"
-      matTooltip="AniList Episode Number"
-      (change)="onEpisodeChange($event)"
-    />
-    @let pill = statusPill();
-    <span class="override-pill" [class]="pill.class" [matTooltip]="pill.title">
-      {{ pill.text }}
-    </span>
+  <div class="tracker-cell">
+    <div class="tracker-top">
+      @if (official(); as off) {
+        <a
+          [href]="'https://anilist.co/anime/' + off.anilistId"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="badge-official"
+          matTooltip="Official AniBridge / AnimeList mapping"
+        >
+          🌸 {{ off.anilistId }} <span class="official-sub">Ep {{ off.anilistEpisode }}</span> ↗
+        </a>
+      } @else {
+        <span class="badge-none">Unmapped</span>
+      }
+      @let pill = statusPill();
+      <span class="override-pill" [class]="pill.class" [matTooltip]="pill.title">
+        {{ pill.text }}
+      </span>
+    </div>
+    <div class="tracker-controls">
+      <input
+        type="text"
+        inputmode="numeric"
+        class="id-input"
+        [class.null-val]="isIdNullVal()"
+        [value]="anilistIdValue()"
+        [placeholder]="idInputPlaceholder()"
+        aria-label="Override AniList Media ID"
+        matTooltip="Override AniList Media ID (leave blank to use official mapping, or type null to unmap)"
+        (change)="onIdChange($event)"
+      />
+      <input
+        type="number"
+        class="id-input ep-sub-input"
+        [value]="anilistEpisodeValue()"
+        aria-label="AniList Episode Number"
+        matTooltip="AniList Episode Number"
+        (change)="onEpisodeChange($event)"
+      />
+      <button
+        mat-stroked-button
+        class="action-btn icon-only-btn"
+        [disabled]="!official()"
+        aria-label="Copy official AniList mapping to override"
+        matTooltip="Copy official AniList ID & episode to override"
+        (click)="useOfficial.emit()"
+      >
+        📋
+      </button>
+      @let skipped = isAniListSkipped();
+      <button
+        mat-stroked-button
+        class="action-btn compact-btn"
+        [class.btn-anilist-skipped]="skipped"
+        [matTooltip]="skipped ? 'AniList skipped. Click to unskip.' : 'Skip AniList for this episode'"
+        (click)="toggleSkip.emit()"
+      >
+        {{ skipped ? 'Skipped' : 'Skip' }}
+      </button>
+    </div>
   </div>
 </td>
-<td>
-  <div class="row-actions">
-    <button
-      mat-stroked-button
-      class="action-btn"
-      [disabled]="!official()"
-      matTooltip="Copy official AniList ID to override fields"
-      (click)="useOfficial.emit()"
-    >
-      📋 Official
-    </button>
-    @let skipped = isAniListSkipped();
-    <button
-      mat-stroked-button
-      class="action-btn"
-      [class.btn-anilist-skipped]="skipped"
-      [matTooltip]="skipped ? 'AniList skipped. Click to unskip.' : 'Skip AniList for this episode (will use TVDB for Simkl)'"
-      (click)="toggleSkip.emit()"
-    >
-      🌸 {{ skipped ? 'Skipped' : 'Skip' }}
-    </button>
-    <button
-      mat-stroked-button
-      class="action-btn"
-      matTooltip="Clear override (defaults to official mapping, or null if unmapped)"
-      (click)="clearOverride.emit()"
-    >
-      ∅ Clear
-    </button>
-  </div>
+
+<!-- Symmetrical Simkl Column -->
+@if (!isPrivate()) {
+  <td>
+    <div class="tracker-cell">
+      <div class="tracker-top">
+        @if (isSimklSkipped()) {
+          <span class="badge-none" [matTooltip]="simklTooltip()">📺 Disabled</span>
+        } @else if (simklLink(); as href) {
+          <a
+            [href]="href"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="badge-simkl-ep"
+            [class.badge-simkl-override]="simklIdValue() !== ''"
+            [matTooltip]="simklTooltip()"
+          >
+            📺 {{ simklIdValue() || simkl()?.simklId }}
+            <span class="official-sub">
+              @if (isSimklSpecial()) {
+                S0E{{ simklEpisodeValue() || simkl()?.episode || epNum() }}
+              } @else {
+                Ep {{ simklEpisodeValue() || simkl()?.episode || epNum() }}
+              }
+            </span>
+            ↗
+          </a>
+        } @else {
+          <span class="badge-none" [matTooltip]="simklTooltip()">Not cached</span>
+        }
+        @if (simklStatusPill(); as sPill) {
+          <span class="override-pill" [class]="sPill.class" [matTooltip]="sPill.title">
+            {{ sPill.text }}
+          </span>
+        }
+      </div>
+      <div class="tracker-controls">
+        <input
+          type="text"
+          inputmode="numeric"
+          class="id-input"
+          [value]="simklIdValue()"
+          [placeholder]="simklIdPlaceholder()"
+          aria-label="Override Simkl ID"
+          matTooltip="Override Simkl ID (leave blank to use cached/auto resolution)"
+          (change)="onSimklIdChange($event)"
+        />
+        <input
+          type="number"
+          class="id-input ep-sub-input"
+          [value]="simklEpisodeValue()"
+          [placeholder]="simklEpisodePlaceholder()"
+          aria-label="Override Simkl Episode Number"
+          matTooltip="Override Simkl Episode Number"
+          (change)="onSimklEpisodeChange($event)"
+        />
+        @if (!isMovie()) {
+          <button
+            mat-stroked-button
+            class="action-btn icon-only-btn"
+            [class.btn-simkl-special]="isSimklSpecial()"
+            [attr.aria-pressed]="isSimklSpecial()"
+            aria-label="Toggle Simkl Season 0 inline special"
+            [matTooltip]="isSimklSpecial() ? 'Simkl Season 0 inline special (/season-0/episode-N/). Click to switch to regular episode.' : 'Target Simkl Season 0 inline special (/season-0/episode-N/)'"
+            (click)="toggleSimklSpecial.emit()"
+          >
+            S0
+          </button>
+        }
+        <button
+          mat-stroked-button
+          class="action-btn compact-btn"
+          [class.btn-anilist-skipped]="isSimklSkipped()"
+          [matTooltip]="isSimklSkipped() ? 'Simkl skipped. Click to re-enable.' : 'Skip Simkl for this episode'"
+          (click)="toggleSkipSimkl.emit()"
+        >
+          {{ isSimklSkipped() ? 'Skipped' : 'Skip' }}
+        </button>
+      </div>
+    </div>
+  </td>
+}
+
+<!-- Reset / Clear Column -->
+<td class="reset-col">
+  <button
+    mat-stroked-button
+    class="action-btn icon-only-btn"
+    aria-label="Clear overrides for this episode"
+    matTooltip="Clear all overrides for this episode (reverts to official/cached)"
+    (click)="clearOverride.emit()"
+  >
+    ∅
+  </button>
 </td>

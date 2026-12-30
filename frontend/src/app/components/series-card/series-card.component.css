@@ -169,6 +169,40 @@ mat-panel-title.series-title-group {
   border: 1px solid rgba(192, 132, 252, 0.3);
 }
 
+.badge-simkl-count {
+  background: rgba(250, 204, 21, 0.12);
+  color: #facc15;
+  border: 1px solid rgba(250, 204, 21, 0.3);
+}
+
+.badge-simkl {
+  background: rgba(250, 204, 21, 0.12);
+  color: #facc15;
+  border: 1px solid rgba(250, 204, 21, 0.3);
+  font-family: monospace;
+  font-size: 0.72rem;
+  text-decoration: none;
+  padding: 0 0.45rem;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 20px;
+  line-height: 20px;
+  box-sizing: border-box;
+  transition: background 0.15s;
+  font-weight: 500;
+}
+
+.badge-simkl:hover {
+  background: rgba(250, 204, 21, 0.22);
+}
+
+button.header-btn.simkl-fetch-btn {
+  border-color: rgba(250, 204, 21, 0.35);
+  color: #fde047;
+}
+
 .series-actions {
   display: flex;
   align-items: center;
@@ -256,13 +290,26 @@ button.header-btn {
 .batch-fill-bar {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
   margin-bottom: 0.75rem;
   background: rgba(255, 255, 255, 0.02);
   padding: 0.5rem 0.75rem;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.04);
   flex-wrap: wrap;
+}
+
+.batch-group {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.batch-divider {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .batch-label {
@@ -281,7 +328,7 @@ button.header-btn {
   border-radius: 4px;
   font-size: 0.8125rem;
   font-family: monospace;
-  width: 140px;
+  width: 115px;
   outline: none;
   box-sizing: border-box;
   transition: border-color 0.2s;

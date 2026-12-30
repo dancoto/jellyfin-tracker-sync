@@ -252,4 +252,70 @@ describe('Retire Redundant Overrides Engine', () => {
       }
     }
   });
+
+  test('should preserve manual simklId and skipSimkl when retiring redundant AniList overrides', () => {
+    const simklPath = `/tmp/test-retire-simkl-${Date.now()}-${Math.random().toString(36).slice(2)}.json`;
+    const initial = {
+      '457471': {
+        title: 'Yowayowa Sensei',
+        seasons: {
+          '1': {
+            episodes: {
+              '1': {
+                name: 'Episode 1',
+                anilistId: 185211,
+                anilistEpisode: 1,
+                simklId: 998877,
+                simklEpisode: 1,
+              },
+              '2': {
+                name: 'Episode 2',
+                anilistId: 185211,
+                anilistEpisode: 2,
+                skipSimkl: true,
+              },
+            },
+          },
+        },
+      },
+    };
+    writeFileSync(simklPath, JSON.stringify(initial, null, 2), 'utf-8');
+
+    try {
+      const mockResolver: any = {
+        resolveOfficialEpisode: (_s: any, _sn: number, epNum: number) => ({
+          anilist: { mediaId: 185211, episodeNumber: epNum },
+          source: 'anibridge',
+        }),
+        setTvdbOverrides: () => {},
+      };
+
+      const summary = retireRedundantOverrides({
+        customOverridesPath: simklPath,
+        resolver: mockResolver,
+      });
+
+      expect(summary.retiredCount).toBe(2);
+      const saved = JSON.parse(readFileSync(simklPath, 'utf-8'));
+
+      // AniList fields were retired, but manual Simkl overrides were preserved!
+      expect(saved['457471'].seasons['1'].episodes['1']).toEqual({
+        name: 'Episode 1',
+        simklId: 998877,
+        simklEpisode: 1,
+      });
+      expect(saved['457471'].seasons['1'].episodes['2']).toEqual({
+        name: 'Episode 2',
+        skipSimkl: true,
+      });
+
+      if (summary.backupPath && existsSync(summary.backupPath)) {
+        unlinkSync(summary.backupPath);
+      }
+    } finally {
+      if (existsSync(simklPath)) {
+        unlinkSync(simklPath);
+      }
+    }
+  });
 });
