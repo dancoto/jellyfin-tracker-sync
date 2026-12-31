@@ -229,12 +229,32 @@
                 (input)="updateBatchInput(season.seasonNum, $event)"
                 (keyup.enter)="handleApplyBatch(season.seasonNum)"
               />
+              <input
+                type="number"
+                min="1"
+                class="id-input ep-start-input"
+                placeholder="Start Ep"
+                [attr.aria-label]="'Starting AniList episode number for Season ' + season.seasonNum"
+                matTooltip="Optional starting episode number (e.g. 1 → 1, 2, 3...)"
+                [value]="batchStartEpInputs()[season.seasonNum] || ''"
+                (input)="updateBatchStartEpInput(season.seasonNum, $event)"
+                (keyup.enter)="handleApplyBatch(season.seasonNum)"
+              />
               <button
                 mat-stroked-button
                 class="batch-btn"
+                matTooltip="Apply entered AniList ID and/or starting episode number across this season"
                 (click)="handleApplyBatch(season.seasonNum)"
               >
                 Apply
+              </button>
+              <button
+                mat-stroked-button
+                class="batch-btn"
+                matTooltip="Number AniList episodes sequentially from 1 (or entered Start Ep) across this season, applying the entered ID if provided"
+                (click)="handleApplyBatch(season.seasonNum, 1)"
+              >
+                1..N
               </button>
               <button
                 mat-stroked-button
@@ -266,13 +286,32 @@
                   (input)="updateBatchSimklInput(season.seasonNum, $event)"
                   (keyup.enter)="handleApplyBatchSimkl(season.seasonNum)"
                 />
+                <input
+                  type="number"
+                  min="1"
+                  class="id-input ep-start-input"
+                  placeholder="Start Ep"
+                  [attr.aria-label]="'Starting Simkl episode number for Season ' + season.seasonNum"
+                  matTooltip="Optional starting episode number (e.g. 1 → 1, 2, 3...)"
+                  [value]="batchSimklStartEpInputs()[season.seasonNum] || ''"
+                  (input)="updateBatchSimklStartEpInput(season.seasonNum, $event)"
+                  (keyup.enter)="handleApplyBatchSimkl(season.seasonNum)"
+                />
                 <button
                   mat-stroked-button
                   class="batch-btn"
-                  matTooltip="Apply this Simkl ID across all episodes in this season"
+                  matTooltip="Apply entered Simkl ID and/or starting episode number across this season"
                   (click)="handleApplyBatchSimkl(season.seasonNum)"
                 >
                   Apply
+                </button>
+                <button
+                  mat-stroked-button
+                  class="batch-btn"
+                  matTooltip="Number Simkl episodes sequentially from 1 (or entered Start Ep) across this season, applying the entered ID if provided"
+                  (click)="handleApplyBatchSimkl(season.seasonNum, 1)"
+                >
+                  1..N
                 </button>
               </div>
             }

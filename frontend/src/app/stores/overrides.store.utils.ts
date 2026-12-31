@@ -792,20 +792,64 @@ export function clearEpisodeOverride(
 }
 
 /**
- * Pure function to apply a single AniList ID across all episodes in a season.
+ * Pure function to apply an AniList ID and/or sequential episode numbering across all episodes in a season.
+ * - When anilistId is provided: applies anilistId to every episode (clearing skipAniList), and if
+ *   startEpisode is provided, numbers episodes sequentially (startEpisode, startEpisode + 1, ...).
+ * - When only startEpisode is provided (anilistId omitted): numbers non-skipped episodes sequentially
+ *   while preserving existing override IDs or auto-filling from officialData so Save never prunes them.
  */
 export function applyBatchSeasonOverride(
   overridesData: RawTvdbOverrides,
   catalogData: Record<string, CatalogShow>,
   tvdbId: string,
   seasonNum: string,
-  anilistId: number
+  anilistId?: number,
+  startEpisode?: number,
+  officialData?: OfficialMappingsMap
 ): RawTvdbOverrides {
   const season = catalogData[tvdbId]?.seasons?.[seasonNum];
   if (!season || !season.episodes) return overridesData;
 
+  const hasValidStart =
+    startEpisode !== undefined && Number.isInteger(startEpisode) && startEpisode > 0;
+  if (anilistId === undefined && !hasValidStart) return overridesData;
+
   const overrides: RawTvdbOverrides = structuredClone(overridesData);
-  for (const [epNum] of Object.entries(season.episodes)) {
+  const sortedEpNums = Object.keys(season.episodes).sort(
+    (a, b) => parseInt(a, 10) - parseInt(b, 10)
+  );
+  let nextEp = hasValidStart ? startEpisode! : undefined;
+
+  for (const epNum of sortedEpNums) {
+    const existingEp = overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
+
+    if (anilistId === undefined) {
+      if (existingEp?.skipAniList || existingEp?.skip) continue;
+      const existingId =
+        typeof existingEp?.anilistId === 'number'
+          ? existingEp.anilistId
+          : officialData?.[tvdbId]?.[seasonNum]?.[epNum]?.anilistId;
+      if (existingId === undefined) continue;
+
+      if (!overrides[tvdbId]) {
+        overrides[tvdbId] = { title: catalogData[tvdbId]?.title || '', seasons: {} };
+      }
+      if (!overrides[tvdbId].seasons) overrides[tvdbId].seasons = {};
+      if (!overrides[tvdbId].seasons![seasonNum]) {
+        overrides[tvdbId].seasons![seasonNum] = { episodes: {} };
+      }
+      if (!overrides[tvdbId].seasons![seasonNum].episodes) {
+        overrides[tvdbId].seasons![seasonNum].episodes = {};
+      }
+
+      const ep = overrides[tvdbId].seasons![seasonNum].episodes![epNum] || {};
+      ep.anilistId = existingId;
+      ep.anilistEpisode = nextEp!;
+      nextEp!++;
+      overrides[tvdbId].seasons![seasonNum].episodes![epNum] = ep;
+      continue;
+    }
+
     if (!overrides[tvdbId]) {
       overrides[tvdbId] = { title: catalogData[tvdbId]?.title || '', seasons: {} };
     }
@@ -819,6 +863,9 @@ export function applyBatchSeasonOverride(
 
     const ep = overrides[tvdbId].seasons![seasonNum].episodes![epNum] || {};
     ep.anilistId = anilistId;
+    if (nextEp !== undefined) {
+      ep.anilistEpisode = nextEp++;
+    }
     delete ep.skipAniList;
     overrides[tvdbId].seasons![seasonNum].episodes![epNum] = ep;
   }
@@ -826,20 +873,69 @@ export function applyBatchSeasonOverride(
 }
 
 /**
- * Pure function to apply a single Simkl ID across all episodes in a season without altering AniList fields.
+ * Pure function to apply a Simkl ID and/or sequential episode numbering across all episodes in a season
+ * without altering AniList fields.
+ * - When simklId is provided: applies simklId to every episode (clearing skipSimkl), and if
+ *   startEpisode is provided, numbers episodes sequentially (startEpisode, startEpisode + 1, ...).
+ * - When only startEpisode is provided (simklId omitted): numbers non-skipped episodes sequentially
+ *   while preserving existing override IDs or auto-filling from simklData (preserving simklSeason: 0).
  */
 export function applyBatchSimklSeasonOverride(
   overridesData: RawTvdbOverrides,
   catalogData: Record<string, CatalogShow>,
   tvdbId: string,
   seasonNum: string,
-  simklId: number
+  simklId?: number,
+  startEpisode?: number,
+  simklData?: SimklMappingsMap
 ): RawTvdbOverrides {
   const season = catalogData[tvdbId]?.seasons?.[seasonNum];
   if (!season || !season.episodes) return overridesData;
 
+  const hasValidStart =
+    startEpisode !== undefined && Number.isInteger(startEpisode) && startEpisode > 0;
+  if (simklId === undefined && !hasValidStart) return overridesData;
+
   const overrides: RawTvdbOverrides = structuredClone(overridesData);
-  for (const [epNum] of Object.entries(season.episodes)) {
+  const sortedEpNums = Object.keys(season.episodes).sort(
+    (a, b) => parseInt(a, 10) - parseInt(b, 10)
+  );
+  let nextEp = hasValidStart ? startEpisode! : undefined;
+
+  for (const epNum of sortedEpNums) {
+    const existingEp = overrides[tvdbId]?.seasons?.[seasonNum]?.episodes?.[epNum];
+
+    if (simklId === undefined) {
+      if (existingEp?.skipSimkl || existingEp?.skip) continue;
+      const cached = simklData?.[tvdbId]?.[seasonNum]?.[epNum] ?? null;
+      const existingId =
+        typeof existingEp?.simklId === 'number'
+          ? existingEp.simklId
+          : cached?.simklId;
+      if (existingId === undefined) continue;
+
+      if (!overrides[tvdbId]) {
+        overrides[tvdbId] = { title: catalogData[tvdbId]?.title || '', seasons: {} };
+      }
+      if (!overrides[tvdbId].seasons) overrides[tvdbId].seasons = {};
+      if (!overrides[tvdbId].seasons![seasonNum]) {
+        overrides[tvdbId].seasons![seasonNum] = { episodes: {} };
+      }
+      if (!overrides[tvdbId].seasons![seasonNum].episodes) {
+        overrides[tvdbId].seasons![seasonNum].episodes = {};
+      }
+
+      const ep = overrides[tvdbId].seasons![seasonNum].episodes![epNum] || {};
+      if (ep.simklId === undefined && cached?.season === 0) {
+        ep.simklSeason = 0;
+      }
+      ep.simklId = existingId;
+      ep.simklEpisode = nextEp!;
+      nextEp!++;
+      overrides[tvdbId].seasons![seasonNum].episodes![epNum] = ep;
+      continue;
+    }
+
     if (!overrides[tvdbId]) {
       overrides[tvdbId] = { title: catalogData[tvdbId]?.title || '', seasons: {} };
     }
@@ -853,6 +949,9 @@ export function applyBatchSimklSeasonOverride(
 
     const ep = overrides[tvdbId].seasons![seasonNum].episodes![epNum] || {};
     ep.simklId = simklId;
+    if (nextEp !== undefined) {
+      ep.simklEpisode = nextEp++;
+    }
     delete ep.skipSimkl;
     overrides[tvdbId].seasons![seasonNum].episodes![epNum] = ep;
   }

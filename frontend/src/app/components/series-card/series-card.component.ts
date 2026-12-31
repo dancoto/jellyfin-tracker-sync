@@ -87,8 +87,8 @@ export class SeriesCardComponent {
   toggleSkipSimklEpisode = output<{ seasonNum: string; epNum: string }>();
   toggleSimklSpecialEpisode = output<{ seasonNum: string; epNum: string }>();
   clearOverrideEpisode = output<{ seasonNum: string; epNum: string }>();
-  applyBatchSeason = output<{ seasonNum: string; anilistId: number }>();
-  applyBatchSimklSeason = output<{ seasonNum: string; simklId: number }>();
+  applyBatchSeason = output<{ seasonNum: string; anilistId?: number; startEpisode?: number }>();
+  applyBatchSimklSeason = output<{ seasonNum: string; simklId?: number; startEpisode?: number }>();
   applyOfficialSeason = output<{ seasonNum: string }>();
   skipUnmappedSeason = output<{ seasonNum: string }>();
 
@@ -120,7 +120,9 @@ export class SeriesCardComponent {
   });
 
   batchInputs = signal<Record<string, string>>({});
+  batchStartEpInputs = signal<Record<string, string>>({});
   batchSimklInputs = signal<Record<string, string>>({});
+  batchSimklStartEpInputs = signal<Record<string, string>>({});
 
   onExpandedChange(expanded: boolean) {
     if (expanded !== this.isOpen()) {
@@ -308,14 +310,26 @@ export class SeriesCardComponent {
     this.batchInputs.update(current => ({ ...current, [seasonNum]: value }));
   }
 
-  handleApplyBatch(seasonNum: string) {
-    const val = this.batchInputs()[seasonNum]?.trim();
-    if (!val) return;
-    const num = parseInt(val, 10);
-    if (Number.isInteger(num) && num > 0) {
-      this.applyBatchSeason.emit({ seasonNum, anilistId: num });
-      this.batchInputs.update(current => ({ ...current, [seasonNum]: '' }));
-    }
+  updateBatchStartEpInput(seasonNum: string, event: Event) {
+    const value = (event.target as HTMLInputElement).value;
+    this.batchStartEpInputs.update(current => ({ ...current, [seasonNum]: value }));
+  }
+
+  handleApplyBatch(seasonNum: string, fallbackStartEp?: number) {
+    const idStr = this.batchInputs()[seasonNum]?.trim();
+    const startStr = this.batchStartEpInputs()[seasonNum]?.trim();
+    const parsedId = idStr ? parseInt(idStr, 10) : undefined;
+    const anilistId = parsedId !== undefined && Number.isInteger(parsedId) && parsedId > 0 ? parsedId : undefined;
+    const parsedStart = startStr ? parseInt(startStr, 10) : fallbackStartEp;
+    const startEpisode =
+      parsedStart !== undefined && Number.isInteger(parsedStart) && parsedStart > 0
+        ? parsedStart
+        : undefined;
+
+    if (anilistId === undefined && startEpisode === undefined) return;
+    this.applyBatchSeason.emit({ seasonNum, anilistId, startEpisode });
+    this.batchInputs.update(current => ({ ...current, [seasonNum]: '' }));
+    this.batchStartEpInputs.update(current => ({ ...current, [seasonNum]: '' }));
   }
 
   updateBatchSimklInput(seasonNum: string, event: Event) {
@@ -323,19 +337,33 @@ export class SeriesCardComponent {
     this.batchSimklInputs.update(current => ({ ...current, [seasonNum]: value }));
   }
 
-  handleApplyBatchSimkl(seasonNum: string) {
-    const val = this.batchSimklInputs()[seasonNum]?.trim();
-    if (!val) return;
-    const num = parseInt(val, 10);
-    if (Number.isInteger(num) && num > 0) {
-      this.applyBatchSimklSeason.emit({ seasonNum, simklId: num });
-      this.batchSimklInputs.update(current => ({ ...current, [seasonNum]: '' }));
-    }
+  updateBatchSimklStartEpInput(seasonNum: string, event: Event) {
+    const value = (event.target as HTMLInputElement).value;
+    this.batchSimklStartEpInputs.update(current => ({ ...current, [seasonNum]: value }));
+  }
+
+  handleApplyBatchSimkl(seasonNum: string, fallbackStartEp?: number) {
+    const idStr = this.batchSimklInputs()[seasonNum]?.trim();
+    const startStr = this.batchSimklStartEpInputs()[seasonNum]?.trim();
+    const parsedId = idStr ? parseInt(idStr, 10) : undefined;
+    const simklId = parsedId !== undefined && Number.isInteger(parsedId) && parsedId > 0 ? parsedId : undefined;
+    const parsedStart = startStr ? parseInt(startStr, 10) : fallbackStartEp;
+    const startEpisode =
+      parsedStart !== undefined && Number.isInteger(parsedStart) && parsedStart > 0
+        ? parsedStart
+        : undefined;
+
+    if (simklId === undefined && startEpisode === undefined) return;
+    this.applyBatchSimklSeason.emit({ seasonNum, simklId, startEpisode });
+    this.batchSimklInputs.update(current => ({ ...current, [seasonNum]: '' }));
+    this.batchSimklStartEpInputs.update(current => ({ ...current, [seasonNum]: '' }));
   }
 
   handleCancel() {
     this.batchInputs.set({});
+    this.batchStartEpInputs.set({});
     this.batchSimklInputs.set({});
+    this.batchSimklStartEpInputs.set({});
     this.cancelSeries.emit(this.tvdbId());
   }
 }
