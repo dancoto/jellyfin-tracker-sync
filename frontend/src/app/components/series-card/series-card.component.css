@@ -338,6 +338,10 @@ button.header-btn {
   border-color: var(--accent);
 }
 
+.ep-start-input {
+  width: 78px;
+}
+
 button.batch-btn {
   height: 28px;
   line-height: 28px;

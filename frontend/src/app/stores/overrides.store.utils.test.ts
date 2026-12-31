@@ -580,7 +580,7 @@ describe('OverridesStore Utils', () => {
       expect(cleared['67890']).toBeUndefined();
     });
 
-    it('applyBatchSeasonOverride applies anilistId to all episodes in season', () => {
+    it('applyBatchSeasonOverride applies anilistId and/or sequential episode numbering across a season', () => {
       const batchApplied = applyBatchSeasonOverride(
         sampleOverrides,
         sampleCatalog,
@@ -592,16 +592,93 @@ describe('OverridesStore Utils', () => {
       expect(eps?.['1']?.anilistId).toBe(54321);
       expect(eps?.['2']?.anilistId).toBe(54321);
       expect(eps?.['3']?.anilistId).toBe(54321);
+
+      // ID + startEpisode: 1 numbers all episodes sequentially 1, 2, 3 (clearing skipAniList)
+      const batchWithStart = applyBatchSeasonOverride(
+        sampleOverrides,
+        sampleCatalog,
+        '12345',
+        '1',
+        54321,
+        1
+      );
+      expect(batchWithStart['12345'].seasons?.['1']?.episodes?.['1']).toEqual({
+        anilistId: 54321,
+        anilistEpisode: 1,
+      });
+      expect(batchWithStart['12345'].seasons?.['1']?.episodes?.['2']).toEqual({
+        anilistId: 54321,
+        anilistEpisode: 2,
+      });
+      expect(batchWithStart['12345'].seasons?.['1']?.episodes?.['3']).toEqual({
+        anilistId: 54321,
+        anilistEpisode: 3,
+      });
+
+      // startEpisode only (no ID) renumbers non-skipped episodes from 1 using official/override IDs
+      const renumberOnly = applyBatchSeasonOverride(
+        sampleOverrides,
+        sampleCatalog,
+        '12345',
+        '1',
+        undefined,
+        1,
+        sampleOfficial
+      );
+      expect(renumberOnly['12345'].seasons?.['1']?.episodes?.['1']).toEqual({
+        anilistId: 99901,
+        anilistEpisode: 1,
+      });
+      expect(renumberOnly['12345'].seasons?.['1']?.episodes?.['2']).toEqual({
+        anilistId: 99999,
+        anilistEpisode: 2,
+      });
+      // Ep 3 was marked skipAniList, so renumber-only leaves it skipped
+      expect(renumberOnly['12345'].seasons?.['1']?.episodes?.['3']?.skipAniList).toBe(true);
     });
 
-    it('applyBatchSimklSeasonOverride applies simklId to all episodes without clobbering AniList overrides', () => {
+    it('applyBatchSimklSeasonOverride applies simklId and/or sequential episode numbering without clobbering AniList overrides', () => {
       const withAnilist = applyBatchSeasonOverride(sampleOverrides, sampleCatalog, '12345', '1', 54321);
-      const batchSimkl = applyBatchSimklSeasonOverride(withAnilist, sampleCatalog, '12345', '1', 39687);
+      const batchSimkl = applyBatchSimklSeasonOverride(withAnilist, sampleCatalog, '12345', '1', 39687, 1);
       const eps = batchSimkl['12345'].seasons?.['1']?.episodes;
       expect(eps?.['1']?.simklId).toBe(39687);
+      expect(eps?.['1']?.simklEpisode).toBe(1);
       expect(eps?.['2']?.simklId).toBe(39687);
+      expect(eps?.['2']?.simklEpisode).toBe(2);
       expect(eps?.['3']?.simklId).toBe(39687);
+      expect(eps?.['3']?.simklEpisode).toBe(3);
       expect(eps?.['1']?.anilistId).toBe(54321);
+
+      // startEpisode only (no simklId) renumbers from cached Simkl while preserving simklSeason: 0
+      const simklData = {
+        '12345': {
+          '1': {
+            '1': { simklId: 45018, season: 0, episode: 7, matchSource: 'anilist' as const },
+            '2': { simklId: 45018, season: 0, episode: 8, matchSource: 'anilist' as const },
+            '3': null,
+          },
+        },
+      };
+      const renumbered = applyBatchSimklSeasonOverride(
+        {},
+        sampleCatalog,
+        '12345',
+        '1',
+        undefined,
+        1,
+        simklData
+      );
+      expect(renumbered['12345'].seasons?.['1']?.episodes?.['1']).toEqual({
+        simklId: 45018,
+        simklSeason: 0,
+        simklEpisode: 1,
+      });
+      expect(renumbered['12345'].seasons?.['1']?.episodes?.['2']).toEqual({
+        simklId: 45018,
+        simklSeason: 0,
+        simklEpisode: 2,
+      });
+      expect(renumbered['12345'].seasons?.['1']?.episodes?.['3']).toBeUndefined();
     });
 
     it('applyOfficialSeasonOverride applies available official mappings', () => {

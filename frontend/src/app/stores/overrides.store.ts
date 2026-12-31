@@ -547,40 +547,50 @@ export const OverridesStore = signalStore(
 
     const applyBatchSeason = (
       tvdbId: string,
-      payload: { seasonNum: string; anilistId: number }
+      payload: { seasonNum: string; anilistId?: number; startEpisode?: number }
     ) => {
       const updatedOverrides = applyBatchSeasonOverride(
         store.overridesData(),
         store.catalogData(),
         tvdbId,
         payload.seasonNum,
-        payload.anilistId
+        payload.anilistId,
+        payload.startEpisode,
+        store.officialData()
       );
       patchState(store, { overridesData: updatedOverrides });
       markDirty(tvdbId);
-      showToast(
-        `Applied AniList ID ${payload.anilistId} to Season ${payload.seasonNum}`,
-        'success'
-      );
+      const msg =
+        payload.anilistId !== undefined && payload.startEpisode !== undefined
+          ? `Applied AniList ID ${payload.anilistId} (Ep ${payload.startEpisode}..) to Season ${payload.seasonNum}`
+          : payload.anilistId !== undefined
+            ? `Applied AniList ID ${payload.anilistId} to Season ${payload.seasonNum}`
+            : `Numbered Season ${payload.seasonNum} AniList episodes from Ep ${payload.startEpisode}`;
+      showToast(msg, 'success');
     };
 
     const applyBatchSimklSeason = (
       tvdbId: string,
-      payload: { seasonNum: string; simklId: number }
+      payload: { seasonNum: string; simklId?: number; startEpisode?: number }
     ) => {
       const updatedOverrides = applyBatchSimklSeasonOverride(
         store.overridesData(),
         store.catalogData(),
         tvdbId,
         payload.seasonNum,
-        payload.simklId
+        payload.simklId,
+        payload.startEpisode,
+        store.simklData()
       );
       patchState(store, { overridesData: updatedOverrides });
       markDirty(tvdbId);
-      showToast(
-        `Applied Simkl ID ${payload.simklId} to Season ${payload.seasonNum}`,
-        'success'
-      );
+      const msg =
+        payload.simklId !== undefined && payload.startEpisode !== undefined
+          ? `Applied Simkl ID ${payload.simklId} (Ep ${payload.startEpisode}..) to Season ${payload.seasonNum}`
+          : payload.simklId !== undefined
+            ? `Applied Simkl ID ${payload.simklId} to Season ${payload.seasonNum}`
+            : `Numbered Season ${payload.seasonNum} Simkl episodes from Ep ${payload.startEpisode}`;
+      showToast(msg, 'success');
     };
 
     const applyOfficialSeason = (
